@@ -21,7 +21,8 @@ rationale section at the bottom.
 ## ADR references
 
 <!--
-List the ADRs this PR realises or amends. Format:
+List the ADRs this PR realises, adds or supersedes (Accepted ADRs are
+never amended; see Docs/adr/README.md). Format:
   `ADR-NNNN: <short title> — <how this PR relates>`
 
 For PRs that touch no ADR-tracked decision: `N/A — tactical change`.
