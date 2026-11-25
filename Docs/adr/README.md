@@ -29,7 +29,7 @@ someone would otherwise propose it again) and a one-line **Conformance**
 (test name, grep pattern or CI job that shows the decision is honoured).
 
 Design detail — diagrams, state machines, schemas, APIs — goes in
-`Docs/architecture/` and is linked from the ADR.  That material may
+`Docs/design/` (per ADR-0039 §7) and is linked from the ADR.  That material may
 evolve; the decision record does not.
 
 ADRs written before this format (0001–0040) are long-form and stay as

@@ -7,7 +7,7 @@
 
 What forces us, what we decided, why.  One paragraph; three at most.
 Design detail (diagrams, state machines, schemas, APIs) goes in
-`Docs/architecture/` and is linked from here.
+`Docs/design/` (per ADR-0039 §7) and is linked from here.
 
 ## Rejected alternatives
 
