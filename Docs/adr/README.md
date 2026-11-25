@@ -1,12 +1,8 @@
 # Architecture Decision Records (ADRs)
 
 This directory holds the durable architectural decisions made for
-Slicer-Liver.  Each ADR captures **one decision** in a form that is short,
-self-contained, and diffable.
-
-The format is Michael Nygard's classic
-[Documenting Architecture Decisions](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)
-— see `0000-template.md`.
+Slicer-Liver.  Each ADR records **one decision** and *why* it was made, in
+a paragraph or three.  See `0000-template.md`.
 
 ## When to write an ADR
 
@@ -24,34 +20,46 @@ Write one when **any** of the following is true:
 Do **not** write one for: routine refactors, bug fixes, style changes, or
 choices that are obvious from reading the resulting code.
 
+## Format
+
+Title, then `Status` / `Date` / `Supersedes` (only if it does) / `PR`
+lines, then one paragraph (three at most): what forces us, what we
+decided, why.  Two optional sections: **Rejected alternatives** (only when
+someone would otherwise propose it again) and a one-line **Conformance**
+(test name, grep pattern or CI job that shows the decision is honoured).
+
+Design detail — diagrams, state machines, schemas, APIs — goes in
+`Docs/architecture/` and is linked from the ADR.  That material may
+evolve; the decision record does not.
+
+ADRs written before this format (0001–0040) are long-form and stay as
+they are.
+
 ## Numbering and lifecycle
 
 - ADRs are numbered sequentially: `NNNN-kebab-case-title.md`.  Never
   renumber; the number is part of the ADR's permanent identity.
-- Status starts as `Proposed`, becomes `Accepted` on merge, may later
-  become `Superseded by NNNN` or `Deprecated`.
-- An ADR is **append-only by convention**: if the decision needs to change,
-  write a new ADR that supersedes it.  This preserves the audit trail.
-
-## Linking and citation
-
-- Link to relevant diagrams: `[target-mrml-node-hierarchy](../architecture/target-mrml-node-hierarchy.puml)`.
-- Link to the PR that landed it (filled in after merge).
-- Link to upstream Slicer/VTK issues or Discourse threads that informed the
-  decision.
+- Status starts as `Proposed` and becomes `Accepted` on merge.
+- **Accepted ADRs are immutable.**  After merge the only permitted edits
+  are the Status line (`Superseded by NNNN`) and filling in the PR link.
+  No amendments, re-baselines or appended "Correction" sections.
+- A changed decision is a **new** ADR with `Supersedes: NNNN`, in the same
+  PR that flips the old ADR's Status to `Superseded by NNNN`.
+- CI enforces this: `.github/scripts/check-adr-immutability.sh` fails a PR
+  that changes any other line of an ADR that is Accepted on the base
+  branch.
 
 ## How `/slicer-review` uses these
 
 The `/slicer-review` command reads every ADR with status `Accepted` into the
-review context.  A PR that contradicts an Accepted ADR receives a **blocking**
-comment quoting the relevant ADR section.  If the PR is intentionally
-superseding the ADR, that supersession must be explicit (new ADR added in the
-same PR, old one updated to `Superseded by NNNN`).
+review context and grades the PR against its Conformance line.  A PR that
+contradicts an Accepted ADR receives a **blocking** comment.  If the PR
+intentionally changes the decision, it must add a superseding ADR as above.
 
 ## Authoring
 
 ```sh
-# Find the next ADR number (handles the no-ADRs-yet case)
+# Find the next ADR number
 next=$(ls Docs/adr/[0-9][0-9][0-9][0-9]-*.md 2>/dev/null \
        | sed -E 's|.*/([0-9]{4})-.*|\1|' \
        | sort -n | tail -1)
@@ -59,6 +67,5 @@ n=$(printf '%04d' $(( ${next:-0} + 1 )))
 cp Docs/adr/0000-template.md Docs/adr/${n}-<title>.md
 ```
 
-Edit the new file, set Status to `Proposed`, fill in Context/Decision/
-Consequences, link diagrams, open a PR.  On merge, change Status to
-`Accepted` and add the PR link.
+Fill it in with Status `Proposed` and open a PR.  On merge, set Status to
+`Accepted` and fill in the PR link.
