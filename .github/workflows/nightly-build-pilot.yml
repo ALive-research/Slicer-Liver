@@ -1,0 +1,282 @@
+# PILOT (L1) — build + test Slicer-Liver against Kyle Sunderland's prebuilt
+# Slicer trees (GitHub Actions infrastructure proposed upstream in Slicer#9391,
+# branch Sunderlandkyl/Slicer:ci/github-actions-build).
+#
+# NOT a replacement for ci.yml and NOT a required check.  It runs only on
+# pushes to the pilot branch and on manual dispatch, publishes nothing,
+# creates no releases and uses no secrets.  Its purpose is to measure, on
+# real GitHub runners, what the restore / configure / build / test steps cost
+# and which tests behave differently against a Qt 5.15.2 Slicer main tree
+# (ci.yml builds against a Qt 6.9 image, see ADR-0005 / ADR-0030).
+#
+# Kyle's reusable workflow (extension-build.yml) is deliberately NOT called:
+#   - it publishes by default and skips (green) when a dependency is not yet
+#     built for the nightly Slicer commit; here both must be impossible;
+#   - it runs the extension's whole ctest set in one go; here the three
+#     ctest groups of ci.yml's build-test job are reproduced one-to-one.
+# Instead the composite action (restore tree + Qt + CMake + ccache) and the
+# `slicer-ci.sh` sub-commands it exports are driven step by step.
+#
+# Pin: Sunderlandkyl/Slicer @ 68b9374fbd5a32cfe4afdfcc1438ffdea3fff688
+#   (head of ci/github-actions-build on 2026-11-27, "ENH: Build Slicer and
+#   its extensions with GitHub Actions").  The action AND the helper scripts
+#   it downloads (`ref:` input) are pinned to the same SHA.  The Slicer build
+#   tree itself is the rolling `nightly` release and CANNOT be pinned (assets
+#   are replaced in place); the job records which Slicer commit it got.
+
+name: Nightly-build pilot
+
+on:
+  push:
+    branches: [ci/kyle-nightly-pilot]
+  workflow_dispatch:
+    inputs:
+      deps-mode:
+        description: >-
+          How EXTENSION_DEPENDS are provided: "auto" = build trees from the
+          registry that are ready for this Slicer commit, the rest built
+          from ExtensionsIndex source; "registry" = registry only, strict;
+          "source" = everything from ExtensionsIndex source.
+        type: choice
+        options: [auto, registry, source]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KYLE_SLICER_REPO: Sunderlandkyl/Slicer
+  KYLE_SLICER_SHA: 68b9374fbd5a32cfe4afdfcc1438ffdea3fff688
+  KYLE_RELEASE_TAG: nightly
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Strict probe: can the registry of the nightly release alone provide our
+  # dependencies for the Slicer commit it currently holds?  This is how
+  # Kyle's reusable workflow would resolve them.  "Not built for this Slicer
+  # yet" is a FAILURE here (the reusable workflow would skip and pass).
+  # Cheap: no restore, no build.
+  # ---------------------------------------------------------------------------
+  deps-registry-probe:
+    name: deps registry probe (strict)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve EXTENSION_DEPENDS against the nightly registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/probe"; mkdir -p "$tmp"
+          gh api "repos/$KYLE_SLICER_REPO/contents/.github/scripts/slicer-extension-deps.py?ref=$KYLE_SLICER_SHA" \
+            --jq .content | base64 -d > "$tmp/deps.py"
+          gh release download "$KYLE_RELEASE_TAG" -R "$KYLE_SLICER_REPO" -p manifest-linux.json -D "$tmp"
+          commit="$(jq -r .commit "$tmp/manifest-linux.json")"
+          echo "nightly linux tree: Slicer $(jq -r '.slicer_version + " r" + .slicer_revision + " (" + .date + ")"' "$tmp/manifest-linux.json") commit $commit"
+          rc=0
+          python3 -I "$tmp/deps.py" --source . --platform linux --slicer-commit "$commit" \
+            --registry "https://github.com/$KYLE_SLICER_REPO/releases/download/$KYLE_RELEASE_TAG/extension-repositories.json" \
+            --out "$tmp/plan.json" || rc=$?
+          case "$rc" in
+            0) echo "registry resolves every dependency"; jq . "$tmp/plan.json" ;;
+            3) echo "::error::a dependency is not built for Slicer ${commit:0:10} yet (Kyle's workflow would SKIP and PASS here)"; exit 1 ;;
+            *) echo "::error::dependency resolution failed (rc=$rc)"; exit 1 ;;
+          esac
+
+  # ---------------------------------------------------------------------------
+  # Build + test, mirroring ci.yml's build-test job.
+  # ---------------------------------------------------------------------------
+  build-test:
+    name: build-test (kyle nightly, Linux, Qt5)
+    # Same runner as ci.yml build-test and as Kyle's reusable workflow (the
+    # nightly tree is built on ubuntu-22.04; newer glibc would also work, an
+    # older one would not).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEPS_MODE: ${{ inputs.deps-mode || 'auto' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Slicer build (restore nightly tree, Qt, CMake, ccache)
+        id: slicer
+        uses: Sunderlandkyl/Slicer/.github/actions/setup-slicer-build@68b9374fbd5a32cfe4afdfcc1438ffdea3fff688
+        with:
+          repository: Sunderlandkyl/Slicer
+          ref: 68b9374fbd5a32cfe4afdfcc1438ffdea3fff688
+          release-tag: nightly
+          free-disk-space: "true"
+
+      - name: Record restored Slicer
+        run: |
+          set -euo pipefail
+          {
+            echo "### Restored Slicer"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| version | ${{ steps.slicer.outputs.slicer-version }} r${{ steps.slicer.outputs.slicer-revision }} |"
+            echo "| commit | \`${{ steps.slicer.outputs.slicer-commit }}\` |"
+            echo "| Qt | ${SLICER_QT_VERSION} (${{ steps.slicer.outputs.qt-dir }}) |"
+            echo "| Slicer_DIR | \`${Slicer_DIR}\` |"
+            echo "| deps mode | ${DEPS_MODE} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          df -h / | tail -1
+          du -sh "$SLICER_ROOT" 2>/dev/null || true
+          ccache -s || true
+
+      # Mirror of ci.yml's ADR-0030 runtime smoke: fail fast on a broken tree.
+      - name: Smoke-check restored Slicer runtime
+        run: |
+          set -euo pipefail
+          PYTHONSLICER="${SLICER_SUPERBUILD_DIR}/python-install/bin/PythonSlicer"
+          test -x "$PYTHONSLICER" || { echo "::error::PythonSlicer not found at $PYTHONSLICER"; exit 1; }
+          echo "PYTHONSLICER=$PYTHONSLICER" >> "$GITHUB_ENV"
+          "$PYTHONSLICER" -c "import sys, slicer.util as u; m=[a for a in ('exit','VTKObservationMixin') if not hasattr(u,a)]; sys.exit('slicer.util is missing '+', '.join(m)) if m else print('slicer.util runtime smoke OK')"
+
+      # The ALive image pip-installs these into Slicer's embedded Python;
+      # the pytest CTest rows are only registered when pytest is importable
+      # from Python3_EXECUTABLE (= PythonSlicer) at configure time.
+      - name: Install pytest + jsonschema into Slicer's Python
+        run: |
+          set -euo pipefail
+          "$PYTHONSLICER" -m pip install --no-cache-dir --quiet pytest jsonschema
+          "$PYTHONSLICER" -c "import pytest, jsonschema; print('pytest', pytest.__version__)"
+
+      - name: Prepare dependency registry (${{ env.DEPS_MODE }})
+        env:
+          SLICER_COMMIT: ${{ steps.slicer.outputs.slicer-commit }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/$KYLE_SLICER_REPO/releases/download/$KYLE_RELEASE_TAG/extension-repositories.json"
+          case "$DEPS_MODE" in
+            registry) echo "SLICER_EXT_REGISTRY=$url" >> "$GITHUB_ENV" ;;
+            source)   echo "SLICER_EXT_REGISTRY=" >> "$GITHUB_ENV" ;;
+            auto)
+              # Keep only the repositories whose linux build tree is published
+              # for exactly this Slicer commit; the resolver then builds every
+              # other dependency from its ExtensionsIndex source.
+              reg="$RUNNER_TEMP/registry-ready.json"
+              curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/registry.json"
+              ready='[]'
+              while IFS=$'\t' read -r repo name; do
+                d="$(curl -fsSL --retry 3 "https://github.com/$repo/releases/download/$KYLE_RELEASE_TAG/extension-linux.json" || echo '{}')"
+                c="$(jq -r '.package.slicer_commit // ""' <<< "$d")"
+                t="$(jq -r '.package.build_tree.files // [] | length' <<< "$d")"
+                if [ "$c" = "$SLICER_COMMIT" ] && [ "$t" -gt 0 ]; then
+                  echo "ready:     $name ($repo)"
+                  ready="$(jq -c --arg r "$repo" '. + [$r]' <<< "$ready")"
+                else
+                  echo "not ready: $name ($repo) slicer_commit=${c:0:10} build_tree_files=$t -> built from source if needed"
+                fi
+              done < <(jq -r '.repositories[] | [.repository, .name] | @tsv' "$RUNNER_TEMP/registry.json")
+              jq --argjson ready "$ready" '.repositories |= map(select(.repository as $r | $ready | index($r)))' \
+                "$RUNNER_TEMP/registry.json" > "$reg"
+              echo "SLICER_EXT_REGISTRY=file://$reg" >> "$GITHUB_ENV"
+              ;;
+            *) echo "::error::unknown deps mode $DEPS_MODE"; exit 1 ;;
+          esac
+
+      # A dependency that cannot be provided is a HARD failure here:
+      # SLICER_EXT_SKIP_UNREADY=false makes "not built for this Slicer yet"
+      # (resolver rc 3) fatal instead of the reusable workflow's skip+pass.
+      - name: Resolve + provide dependencies
+        id: deps
+        env:
+          SLICER_EXT_SKIP_UNREADY: "false"
+          SLICER_COMMIT: ${{ steps.slicer.outputs.slicer-commit }}
+        run: |
+          set -euo pipefail
+          "$SLICER_CI" extension-dependencies
+          test "$(cat "$SLICER_OUTPUT_DIR/extension-built-with.json" | jq '.built_with | length')" -ge 3 \
+            || { echo "::error::fewer dependencies provided than EXTENSION_DEPENDS lists"; exit 1; }
+          jq . "$SLICER_OUTPUT_DIR/extension-built-with.json"
+          # Slicer-Liver's VMTK launcher-path patch reads $ENV{SlicerVMTK_DIR};
+          # export every <Name>_DIR the resolver produced.
+          sed -n 's/^-D\([A-Za-z0-9_]*_DIR\):PATH=\(.*\)$/\1=\2/p' "$SLICER_ROOT/ext-deps/cmake-args.txt" | tee -a "$GITHUB_ENV"
+          ccache -s || true
+
+      - name: Configure
+        env:
+          SLICER_EXT_CMAKE_OPTIONS: -DSlicerLiver_ENABLE_VISUAL_TESTS:BOOL=ON
+        run: '"$SLICER_CI" extension-configure'
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          "$SLICER_CI" extension-build
+          ccache -s || true
+
+      # Same three ctest groups as ci.yml build-test.
+      - name: Test (CTest)
+        id: ctest-main
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          cd "$SLICER_ROOT/ext-build"
+          ctest -V --no-tests=error \
+                --output-junit "$SLICER_OUTPUT_DIR/ctest-main.xml" \
+                --exclude-regex '^(LiverBezierVisualTest_.*|pytest_launched)$'
+
+      - name: Test (CTest — visual regression, soft)
+        if: always() && steps.ctest-main.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          LIVER_RUN_VISUAL_TESTS: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          set -euo pipefail
+          cd "$SLICER_ROOT/ext-build"
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            ctest -V --no-tests=error \
+                  --output-junit "$SLICER_OUTPUT_DIR/ctest-visual.xml" \
+                  --tests-regex '^LiverBezierVisualTest_.*$'
+
+      - name: Test (CTest — launched pytest)
+        id: ctest-launched
+        if: always() && steps.ctest-main.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$SLICER_ROOT/ext-build"
+          ctest -V --no-tests=error \
+                --output-junit "$SLICER_OUTPUT_DIR/ctest-launched.xml" \
+                --tests-regex '^pytest_launched$'
+
+      # Kyle's package + load steps: not in ci.yml, measured as extra signal.
+      - name: Package (soft, measured)
+        if: always() && steps.ctest-main.outcome != 'skipped'
+        continue-on-error: true
+        run: '"$SLICER_CI" extension-package'
+
+      - name: Load in Slicer (soft, measured)
+        if: always() && steps.ctest-main.outcome != 'skipped'
+        continue-on-error: true
+        run: '"$SLICER_CI" extension-load'
+
+      - name: Report
+        if: always()
+        run: |
+          df -h / | tail -1
+          du -sh "$SLICER_ROOT"/* 2>/dev/null || true
+          ccache -s || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-pilot-test-results
+          path: ${{ env.SLICER_OUTPUT_DIR }}/ctest-*.xml
+          retention-days: 7
+          if-no-files-found: ignore
