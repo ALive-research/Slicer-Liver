@@ -195,6 +195,12 @@ jobs:
         env:
           SLICER_EXT_SKIP_UNREADY: "false"
           SLICER_COMMIT: ${{ steps.slicer.outputs.slicer-commit }}
+          # slicer-ci.sh defaults to Ninja; SlicerVMTK's inner build installs
+          # two files to the same path (Icons/ToggleEdges.svg), which Ninja
+          # rejects at generate time ("multiple rules generate").  The
+          # dependencies are built with Makefiles, as the Slicer extension
+          # build itself does; Slicer-Liver stays on Ninja.
+          SLICER_EXT_GENERATOR: Unix Makefiles
         run: |
           set -euo pipefail
           "$SLICER_CI" extension-dependencies
