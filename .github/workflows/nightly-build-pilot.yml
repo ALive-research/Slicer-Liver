@@ -104,6 +104,11 @@ jobs:
         shell: bash
     env:
       DEPS_MODE: ${{ inputs.deps-mode || 'auto' }}
+      # Job-wide, exactly as in ci.yml build-test: every ctest group (the
+      # launched-Slicer row included) runs on Qt's offscreen platform.
+      # Without it the launched row aborts with "could not connect to
+      # display" (xcb).
+      QT_QPA_PLATFORM: offscreen
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -226,8 +231,6 @@ jobs:
       # Same three ctest groups as ci.yml build-test.
       - name: Test (CTest)
         id: ctest-main
-        env:
-          QT_QPA_PLATFORM: offscreen
         run: |
           set -euo pipefail
           cd "$SLICER_ROOT/ext-build"
