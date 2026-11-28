@@ -152,10 +152,14 @@ jobs:
       # The ALive image pip-installs these into Slicer's embedded Python;
       # the pytest CTest rows are only registered when pytest is importable
       # from Python3_EXECUTABLE (= PythonSlicer) at configure time.
+      # pytest is pinned to the ALive image's version (9.0.3) so that a
+      # test-tool difference is not mistaken for a Slicer one: under 9.2.0
+      # test_territories_table's pytest.approx call failed here while it
+      # passes on 9.0.3 in ci.yml.
       - name: Install pytest + jsonschema into Slicer's Python
         run: |
           set -euo pipefail
-          "$PYTHONSLICER" -m pip install --no-cache-dir --quiet pytest jsonschema
+          "$PYTHONSLICER" -m pip install --no-cache-dir --quiet "pytest==9.0.3" jsonschema
           "$PYTHONSLICER" -c "import pytest, jsonschema; print('pytest', pytest.__version__)"
 
       - name: Prepare dependency registry (${{ env.DEPS_MODE }})
