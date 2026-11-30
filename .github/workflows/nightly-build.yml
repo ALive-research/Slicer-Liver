@@ -1,13 +1,13 @@
-# PILOT (L1) — build + test Slicer-Liver against Kyle Sunderland's prebuilt
-# Slicer trees (GitHub Actions infrastructure proposed upstream in Slicer#9391,
-# branch Sunderlandkyl/Slicer:ci/github-actions-build).
+# Nightly build (ADR-0041) -- build + test Slicer-Liver against Kyle
+# Sunderland's prebuilt Slicer trees (GitHub Actions infrastructure proposed
+# upstream in Slicer#9391, branch Sunderlandkyl/Slicer:ci/github-actions-build).
 #
-# NOT a replacement for ci.yml and NOT a required check.  It runs only on
-# pushes to the pilot branch and on manual dispatch, publishes nothing,
-# creates no releases and uses no secrets.  Its purpose is to measure, on
-# real GitHub runners, what the restore / configure / build / test steps cost
-# and which tests behave differently against a Qt 5.15.2 Slicer main tree
-# (ci.yml builds against a Qt 6.9 image, see ADR-0005 / ADR-0030).
+# A NON-REQUIRED signal during ADR-0041's two-week trial on `preview`: never
+# list it in branch protection.  ci.yml (pinned ALive image, ADR-0030) stays
+# the required gate.  It runs on a schedule and on manual dispatch, publishes
+# nothing, creates no releases and uses no secrets.  It shows Slicer-main
+# drift that the pinned image cannot (e.g. vtkAddon's lazy VTK loading, PR
+# #654) against a Qt 5.15.2 Slicer main tree.
 #
 # Kyle's reusable workflow (extension-build.yml) is deliberately NOT called:
 #   - it publishes by default and skips (green) when a dependency is not yet
@@ -24,11 +24,13 @@
 #   tree itself is the rolling `nightly` release and CANNOT be pinned (assets
 #   are replaced in place); the job records which Slicer commit it got.
 
-name: Nightly-build pilot
+name: Nightly build (non-required)
 
 on:
-  push:
-    branches: [ci/kyle-nightly-pilot]
+  # Daily (Kyle's nightly release has no fixed publish time).  Scheduled
+  # runs use the default branch (preview), the only scope ADR-0041 allows.
+  schedule:
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       deps-mode:
@@ -44,7 +46,7 @@ on:
         description: >-
           Slicer-Liver ref to build (branch, tag or SHA).  Empty = the
           dispatched commit.  Lets a fix branch be tried on the nightly
-          without carrying this pilot workflow into its PR.
+          before it is merged.
         type: string
         default: ""
 
@@ -52,7 +54,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-pilot-${{ github.ref }}-${{ inputs.liver-ref || 'self' }}
+  group: nightly-build-${{ github.ref }}-${{ inputs.liver-ref || 'self' }}
   cancel-in-progress: true
 
 env:
@@ -66,11 +68,14 @@ jobs:
   # dependencies for the Slicer commit it currently holds?  This is how
   # Kyle's reusable workflow would resolve them.  "Not built for this Slicer
   # yet" is a FAILURE here (the reusable workflow would skip and pass).
-  # Cheap: no restore, no build.
+  # Cheap: no restore, no build.  Informational: it is expected to be red
+  # while the registry lags (SlicerVMTK, SegmentEditorExtraEffects), so it
+  # does not fail the run.
   # ---------------------------------------------------------------------------
   deps-registry-probe:
-    name: deps registry probe (strict)
+    name: deps registry probe (strict, informational)
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -101,8 +106,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Build + test, mirroring ci.yml's build-test job.
   # ---------------------------------------------------------------------------
-  build-test:
-    name: build-test (kyle nightly, Linux, Qt5)
+  nightly-build:
+    name: nightly-build (Slicer nightly, Linux, Qt5)
     # Same runner as ci.yml build-test and as Kyle's reusable workflow (the
     # nightly tree is built on ubuntu-22.04; newer glibc would also work, an
     # older one would not).
@@ -243,35 +248,6 @@ jobs:
           "$SLICER_CI" extension-build
           ccache -s || true
 
-      # Diagnostics for the launched-pytest LayerDM failures (wrapped
-      # Slicer-Liver classes missing from the 'slicer' namespace / rejected
-      # by vtkActor.SetMapper): show which Python DEPENDS the wrapped kits
-      # kept after vtkAddon's prune step, whether the merged hierarchy
-      # knows the VTK base classes, and the MRO a launched Slicer builds.
-      - name: Diagnose Python wrapping (soft)
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          cd "$SLICER_ROOT/ext-build"
-          for f in $(find . -name 'vtkSlicerLiverResectionsModule*PythonInit*.data' | sort); do
-            echo "=== $f"; sed -n '/^DEPENDS/,$p' "$f"
-          done
-          for k in VTKWidgets Algorithm; do
-            # vtkAddon writes extension hierarchy files into the Slicer build tree.
-            h=$(find . "$SLICER_SUPERBUILD_DIR/Slicer-build" -maxdepth 3 -name "vtkSlicerLiverResectionsModule${k}Hierarchy.txt" | head -1)
-            echo "=== $h ($(wc -l < "$h") lines)"
-            grep -E '^(vtkOpenGLPolyDataMapper|vtkPolyDataAlgorithm|vtkOpenGLBezierResectionPolyDataMapper|vtkObject) ' "$h" || echo "(no VTK base lines)"
-            a=$(find . -name "vtkSlicerLiverResectionsModule${k}OtherHierarchyFiles.args" | head -1)
-            echo "=== $a"
-            while read -r l; do l=${l//\"/}; [ -e "$l" ] && echo "ok  $l" || echo "MISSING $l"; done < "$a"
-          done
-          "$SLICER_SUPERBUILD_DIR/Slicer-build/Slicer" --no-main-window --no-splash --testing \
-            --launcher-additional-settings "$SLICER_ROOT/ext-build/AdditionalLauncherSettings.ini" \
-            --additional-module-paths "$SLICER_ROOT/ext-build/lib/Slicer-5.13/qt-scripted-modules" \
-                                      "$SLICER_ROOT/ext-build/lib/Slicer-5.13/qt-loadable-modules" \
-            --python-code "import sys, slicer, vtkSlicerLiverResectionsModuleVTKWidgetsPython as w; c = w.vtkOpenGLBezierResectionPolyDataMapper; print('DIAG mro', [b.__name__ for b in c.__mro__]); print('DIAG in slicer', hasattr(slicer, 'vtkOpenGLBezierResectionPolyDataMapper')); print('DIAG loaded', sorted(m for m in sys.modules if m.startswith('vtkmodules.vtkRendering'))); slicer.util.exit(0)" \
-            2>&1 | grep -E 'DIAG|Error|error' || true
-
       # Same three ctest groups as ci.yml build-test.
       - name: Test (CTest)
         id: ctest-main
@@ -329,7 +305,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-pilot-test-results
+          name: nightly-build-test-results
           path: ${{ env.SLICER_OUTPUT_DIR }}/ctest-*.xml
           retention-days: 7
           if-no-files-found: ignore
