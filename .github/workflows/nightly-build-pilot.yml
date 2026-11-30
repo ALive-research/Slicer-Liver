@@ -3,8 +3,8 @@
 # branch Sunderlandkyl/Slicer:ci/github-actions-build).
 #
 # NOT a replacement for ci.yml and NOT a required check.  It runs only on
-# pushes to the pilot branch and on manual dispatch, publishes nothing,
-# creates no releases and uses no secrets.  Its purpose is to measure, on
+# manual dispatch, publishes nothing, creates no releases and uses no
+# secrets.  Its purpose is to measure, on
 # real GitHub runners, what the restore / configure / build / test steps cost
 # and which tests behave differently against a Qt 5.15.2 Slicer main tree
 # (ci.yml builds against a Qt 6.9 image, see ADR-0005 / ADR-0030).
@@ -27,8 +27,6 @@
 name: Nightly-build pilot
 
 on:
-  push:
-    branches: [ci/kyle-nightly-pilot]
   workflow_dispatch:
     inputs:
       deps-mode:
