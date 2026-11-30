@@ -87,6 +87,27 @@ set(${KIT}_SRCS
   )
 
 #
+# The wrapped classes below derive from VTK classes in CommonExecutionModel
+# (vtkPolyDataAlgorithm).
+# A wrapped subclass keeps its VTK base (MRO, inherited methods, and the
+# vtkObjectBase check that puts it in the 'slicer' namespace) only if the
+# Python module owning that base is imported first.  vtkAddon's wrapping
+# (Slicer/vtkAddon@2ba1b7666, lazy VTK loading) imports only the VTK modules
+# listed in VTK_LIBRARIES that own a direct base class, and in an extension
+# VTK_LIBRARIES holds Slicer's requested VTK components, not their
+# transitive dependencies.  Name the owning modules here so they are
+# imported before this kit (and linked, which they already were
+# transitively).  Older Slicer trees import all of VTK eagerly; there this
+# list is redundant and harmless.
+#
+foreach(_vtk_base_module VTK::CommonExecutionModel)
+  if(TARGET ${_vtk_base_module})
+    list(APPEND VTK_LIBRARIES ${_vtk_base_module})
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES VTK_LIBRARIES)
+
+#
 # Eigen3::Eigen is an INTERFACE target (header-only); folding it into
 # ${KIT}_TARGET_LIBRARIES lets Slicer's macro handle the link in its
 # plain target_link_libraries(...) form.  An explicit
