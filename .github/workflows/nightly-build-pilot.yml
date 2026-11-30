@@ -52,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-pilot-${{ github.ref }}
+  group: nightly-pilot-${{ github.ref }}-${{ inputs.liver-ref || 'self' }}
   cancel-in-progress: true
 
 env:
@@ -257,7 +257,8 @@ jobs:
             echo "=== $f"; sed -n '/^DEPENDS/,$p' "$f"
           done
           for k in VTKWidgets Algorithm; do
-            h=$(find . -name "vtkSlicerLiverResectionsModule${k}Hierarchy.txt" | head -1)
+            # vtkAddon writes extension hierarchy files into the Slicer build tree.
+            h=$(find . "$SLICER_SUPERBUILD_DIR/Slicer-build" -maxdepth 3 -name "vtkSlicerLiverResectionsModule${k}Hierarchy.txt" | head -1)
             echo "=== $h ($(wc -l < "$h") lines)"
             grep -E '^(vtkOpenGLPolyDataMapper|vtkPolyDataAlgorithm|vtkOpenGLBezierResectionPolyDataMapper|vtkObject) ' "$h" || echo "(no VTK base lines)"
             a=$(find . -name "vtkSlicerLiverResectionsModule${k}OtherHierarchyFiles.args" | head -1)
