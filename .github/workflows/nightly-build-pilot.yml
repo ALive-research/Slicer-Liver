@@ -40,6 +40,13 @@ on:
         type: choice
         options: [auto, registry, source]
         default: auto
+      liver-ref:
+        description: >-
+          Slicer-Liver ref to build (branch, tag or SHA).  Empty = the
+          dispatched commit.  Lets a fix branch be tried on the nightly
+          without carrying this pilot workflow into its PR.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -67,6 +74,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.liver-ref || github.sha }}
 
       - name: Resolve EXTENSION_DEPENDS against the nightly registry
         env:
@@ -112,6 +121,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.liver-ref || github.sha }}
 
       - name: Set up Slicer build (restore nightly tree, Qt, CMake, ccache)
         id: slicer
@@ -231,6 +242,34 @@ jobs:
           set -euo pipefail
           "$SLICER_CI" extension-build
           ccache -s || true
+
+      # Diagnostics for the launched-pytest LayerDM failures (wrapped
+      # Slicer-Liver classes missing from the 'slicer' namespace / rejected
+      # by vtkActor.SetMapper): show which Python DEPENDS the wrapped kits
+      # kept after vtkAddon's prune step, whether the merged hierarchy
+      # knows the VTK base classes, and the MRO a launched Slicer builds.
+      - name: Diagnose Python wrapping (soft)
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          cd "$SLICER_ROOT/ext-build"
+          for f in $(find . -name 'vtkSlicerLiverResectionsModule*PythonInit*.data' | sort); do
+            echo "=== $f"; sed -n '/^DEPENDS/,$p' "$f"
+          done
+          for k in VTKWidgets Algorithm; do
+            h=$(find . -name "vtkSlicerLiverResectionsModule${k}Hierarchy.txt" | head -1)
+            echo "=== $h ($(wc -l < "$h") lines)"
+            grep -E '^(vtkOpenGLPolyDataMapper|vtkPolyDataAlgorithm|vtkOpenGLBezierResectionPolyDataMapper|vtkObject) ' "$h" || echo "(no VTK base lines)"
+            a=$(find . -name "vtkSlicerLiverResectionsModule${k}OtherHierarchyFiles.args" | head -1)
+            echo "=== $a"
+            while read -r l; do l=${l//\"/}; [ -e "$l" ] && echo "ok  $l" || echo "MISSING $l"; done < "$a"
+          done
+          "$SLICER_SUPERBUILD_DIR/Slicer-build/Slicer" --no-main-window --no-splash --testing \
+            --launcher-additional-settings "$SLICER_ROOT/ext-build/AdditionalLauncherSettings.ini" \
+            --additional-module-paths "$SLICER_ROOT/ext-build/lib/Slicer-5.13/qt-scripted-modules" \
+                                      "$SLICER_ROOT/ext-build/lib/Slicer-5.13/qt-loadable-modules" \
+            --python-code "import sys, slicer, vtkSlicerLiverResectionsModuleVTKWidgetsPython as w; c = w.vtkOpenGLBezierResectionPolyDataMapper; print('DIAG mro', [b.__name__ for b in c.__mro__]); print('DIAG in slicer', hasattr(slicer, 'vtkOpenGLBezierResectionPolyDataMapper')); print('DIAG loaded', sorted(m for m in sys.modules if m.startswith('vtkmodules.vtkRendering'))); slicer.util.exit(0)" \
+            2>&1 | grep -E 'DIAG|Error|error' || true
 
       # Same three ctest groups as ci.yml build-test.
       - name: Test (CTest)
