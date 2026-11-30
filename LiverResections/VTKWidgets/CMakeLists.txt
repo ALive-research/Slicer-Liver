@@ -94,6 +94,9 @@ set(${KIT}_SRCS
 foreach(_vtk_base_module VTK::CommonExecutionModel VTK::InteractionWidgets VTK::RenderingOpenGL2)
   if(TARGET ${_vtk_base_module})
     list(APPEND VTK_LIBRARIES ${_vtk_base_module})
+  else()
+    message(WARNING "${_vtk_base_module} is not a target: wrapped classes "
+      "deriving from it may lose their VTK base class in Python.")
   endif()
 endforeach()
 list(REMOVE_DUPLICATES VTK_LIBRARIES)

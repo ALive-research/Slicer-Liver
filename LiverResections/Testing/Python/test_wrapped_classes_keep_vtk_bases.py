@@ -58,9 +58,52 @@ def test_wrapped_class_keeps_its_vtk_base(module_name, class_name, base_name):
     assert "vtkObjectBase" in mro
 
 
-@pytest.mark.parametrize(("module_name", "class_name", "base_name"), WRAPPED_CLASSES[:4])
-def test_wrapped_mapper_reaches_the_slicer_namespace(module_name, class_name, base_name):
-    _wrapped_class_or_skip(module_name, class_name)
+# Every Python-wrapped kit Slicer-Liver builds.  The sweep below catches a
+# future wrapped class whose VTK base module is not imported first, without
+# having to list the class above.
+WRAPPED_MODULES = [
+    "vtkSlicerLiverResectionsModuleMRMLPython",
+    "vtkSlicerLiverResectionsModuleLogicPython",
+    "vtkSlicerLiverResectionsModuleAlgorithmPython",
+    "vtkSlicerLiverResectionsModuleVTKWidgetsPython",
+    "vtkSlicerLiverVolumetryModuleMRMLPython",
+    "vtkSlicerLiverVolumetryModuleLogicPython",
+    "vtkSlicerVascularTerritoriesModuleMRMLPython",
+    "vtkSlicerVascularTerritoriesModuleLogicPython",
+    "vtkSlicerSubjectHierarchyFoldersPython",
+]
+
+MAPPERS = [
+    "vtkOpenGLBezierResectionPolyDataMapper",
+    "vtkOpenGLResection2DPolyDataMapper",
+    "vtkOpenGLSlicingContourPolyDataMapper",
+    "vtkOpenGLDistanceContourPolyDataMapper",
+]
+
+
+@pytest.mark.parametrize("module_name", WRAPPED_MODULES)
+def test_every_wrapped_class_is_a_vtk_object(module_name):
+    from slicer_pytest_support import import_slicer_or_skip
+
+    import_slicer_or_skip()
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError:
+        pytest.skip(f"{module_name} not importable -- wrapped classes need a launched Slicer.")
+    classes = [
+        obj for name, obj in vars(module).items() if name.startswith("vtk") and isinstance(obj, type)
+    ]
+    assert classes, f"{module_name} exports no wrapped classes."
+    broken = sorted(cls.__name__ for cls in classes if "vtkObjectBase" not in [b.__name__ for b in cls.__mro__])
+    assert not broken, (
+        f"{module_name}: {broken} lost their VTK base class -- list the VTK "
+        "module that owns each base in the kit's VTK_LIBRARIES."
+    )
+
+
+@pytest.mark.parametrize("class_name", MAPPERS)
+def test_wrapped_mapper_reaches_the_slicer_namespace(class_name):
+    _wrapped_class_or_skip("vtkSlicerLiverResectionsModuleVTKWidgetsPython", class_name)
     import slicer
     import vtk
 
