@@ -1,6 +1,6 @@
 # 0041. CI on prebuilt Slicer nightly via GitHub Actions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Deciders:** Rafael Palomar
 - **Supersedes (in part):**
@@ -18,7 +18,7 @@
   [ADR-0006](https://github.com/ALive-research/Slicer-Liver/blob/preview/Docs/adr/0006-branch-model.md)
   (`main` = Slicer stable, `preview` = Slicer main),
   [ADR-0021](0021-coverage-measurement.md) (coverage job, untouched).
-- **PR:** _filled in on merge_
+- **PR:** [#655](https://github.com/ALive-research/Slicer-Liver/pull/655)
 
 ## Context
 
