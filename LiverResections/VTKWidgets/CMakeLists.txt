@@ -75,6 +75,29 @@ set(${KIT}_SRCS
   vtkMultiTextureObjectHelper.cpp
   )
 
+#
+# The wrapped classes below derive from VTK classes in CommonExecutionModel
+# (vtkPolyDataAlgorithm), InteractionWidgets (vtkAbstractWidget,
+# vtkWidgetRepresentation) and RenderingOpenGL2 (vtkOpenGLPolyDataMapper,
+# vtkTextureObject).
+# A wrapped subclass keeps its VTK base (MRO, inherited methods, and the
+# vtkObjectBase check that puts it in the 'slicer' namespace) only if the
+# Python module owning that base is imported first.  vtkAddon's wrapping
+# (Slicer/vtkAddon@2ba1b7666, lazy VTK loading) imports only the VTK modules
+# listed in VTK_LIBRARIES that own a direct base class, and in an extension
+# VTK_LIBRARIES holds Slicer's requested VTK components, not their
+# transitive dependencies.  Name the owning modules here so they are
+# imported before this kit (and linked, which they already were
+# transitively).  Older Slicer trees import all of VTK eagerly; there this
+# list is redundant and harmless.
+#
+foreach(_vtk_base_module VTK::CommonExecutionModel VTK::InteractionWidgets VTK::RenderingOpenGL2)
+  if(TARGET ${_vtk_base_module})
+    list(APPEND VTK_LIBRARIES ${_vtk_base_module})
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES VTK_LIBRARIES)
+
 set(${KIT}_TARGET_LIBRARIES
   vtkSlicer${MODULE_NAME}ModuleMRML
   # The distance-contour mapper consumes the single-source-of-truth
