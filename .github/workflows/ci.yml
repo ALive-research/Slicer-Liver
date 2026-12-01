@@ -144,13 +144,13 @@ jobs:
     # deliberately via a dedicated image-bump PR (which absorbs any
     # upstream breakage in isolation), never implicitly.  Keep the two
     # jobs (build-test + coverage) on the SAME pin.
-    #   main-4fb4ac4 = Slicer main @ 4fb4ac4
-    #   digest sha256:549a820f32d78dfb723c50cfed34519ba362ccfbae1791a6487a76cae588f756
+    #   main-6bcc924 = Slicer main @ 6bcc924 (2026-11-30)
+    #   digest sha256:731dd07d4566923cad25168c2362f2ad2927966dbc884594c6580ebf42d85f8e
     #
     # SlicerConfig.cmake is at /usr/src/Slicer-build/Slicer-build/
     # (the doubled `Slicer-build` is Slicer's superbuild convention).
     container:
-      image: ghcr.io/alive-research/slicer-build-ubuntu2404:main-4fb4ac4
+      image: ghcr.io/alive-research/slicer-build-ubuntu2404:main-6bcc924
       options: --user root
 
     env:
@@ -411,10 +411,10 @@ jobs:
     # Pinned to the SAME Slicer-main build as build-test — see
     # Docs/adr/0030-ci-slicer-image-pinning.md.  Bump both jobs together
     # in the image-bump PR; never let the two drift onto different Slicer
-    # commits.  main-4fb4ac4 = Slicer main @ 4fb4ac4
-    # (digest sha256:549a820f32d78dfb723c50cfed34519ba362ccfbae1791a6487a76cae588f756).
+    # commits.  main-6bcc924 = Slicer main @ 6bcc924 (2026-11-30)
+    # (digest sha256:731dd07d4566923cad25168c2362f2ad2927966dbc884594c6580ebf42d85f8e).
     container:
-      image: ghcr.io/alive-research/slicer-build-ubuntu2404:main-4fb4ac4
+      image: ghcr.io/alive-research/slicer-build-ubuntu2404:main-6bcc924
       options: --user root
 
     env:
