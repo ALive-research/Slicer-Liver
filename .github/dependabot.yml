@@ -1,0 +1,25 @@
+# Propose updates of the GitHub Actions the workflows use, once a month, in
+# one pull request against preview (the development line; main is the
+# Slicer-stable line and receives changes from preview, ADR-0006).
+#
+# Only the actions.  The CI image (ADR-0030: bumped in a dedicated PR) and
+# the pytest pin (9.0.3, in nightly-build.yml and the ALive-Docker image)
+# are bumped deliberately, by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: preview
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "COMP"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      # The pre-upstream Slicer build action is pinned to the same commit as
+      # KYLE_SLICER_SHA in nightly-build.yml (ADR-0041), which Dependabot
+      # would not move with it.  Bumped by hand, and repointed to
+      # Slicer/Slicer once upstream.
+      - dependency-name: "Sunderlandkyl/Slicer*"
