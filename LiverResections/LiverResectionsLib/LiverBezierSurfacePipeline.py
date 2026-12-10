@@ -103,6 +103,8 @@ References
 
 from __future__ import annotations
 
+import logging
+import sys
 from typing import Any
 
 import vtk
@@ -117,6 +119,8 @@ import vtk
 # --------------------------------------------------------------------------- #
 
 from LayerDMLib import vtkMRMLLayerDMScriptedPipeline as _PipelineBase
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- #
@@ -282,6 +286,26 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         # ``None`` before the first ``UpdatePipeline``.
         self._current_representation_name: str | None = None
 
+        # Exceptions already logged at the C++ boundary, keyed by
+        # (method, type, message), so a failure that repeats on every
+        # dispatch reaches the log once instead of flooding it.
+        self._reported_boundary_errors: set[tuple[str, str, str]] = set()
+
+    def _log_boundary_error(self, where: str) -> None:
+        """Log the exception being handled at a C++ boundary, once.
+
+        The VTK/LayerDM boundary methods must not raise, but swallowing
+        silently hid real failures: a missing wrapped mapper class left a
+        resection plan node with nothing drawn and no trace in the error
+        log.  Call only from inside an ``except`` block.
+        """
+        exc = sys.exc_info()[1]
+        key = (where, type(exc).__name__, str(exc))
+        if key in self._reported_boundary_errors:
+            return
+        self._reported_boundary_errors.add(key)
+        _LOGGER.exception("LiverBezierSurfacePipeline.%s failed", where)
+
     # ------------------------------------------------------------------ #
     # LayerDM lifecycle overrides
     # ------------------------------------------------------------------ #
@@ -360,7 +384,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
                 self._last_locator_scan_mtime = None
             self.UpdatePipeline()
         except Exception:  # pragma: no cover - C++ boundary must never raise
-            pass
+            self._log_boundary_error("OnReferenceToDisplayNodeAdded")
 
     def UpdatePipeline(self) -> None:  # noqa: N802 - VTK verb
         """Dispatch the active Representation by ``(state, initMode)``.
@@ -376,7 +400,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         try:
             self._reconcile()
         except Exception:  # pragma: no cover - C++ boundary must never raise
-            pass
+            self._log_boundary_error("UpdatePipeline")
 
     def _reconcile(self) -> None:
         """``UpdatePipeline``'s body — plain attribute access throughout."""
@@ -543,7 +567,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
             self._last_update_key = None
             self.UpdatePipeline()
         except Exception:  # pragma: no cover - C++ boundary must never raise
-            pass
+            self._log_boundary_error("OnRendererAdded")
 
     def OnRendererRemoved(self, renderer: Any) -> None:  # noqa: N802 - VTK verb
         """Tear down Representations when the renderer goes away."""
@@ -551,7 +575,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         try:
             self.cleanup()
         except Exception:  # pragma: no cover - C++ boundary must never raise
-            pass
+            self._log_boundary_error("OnRendererRemoved")
 
     # ------------------------------------------------------------------ #
     # Public extras (orchestrating-state node + introspection)
@@ -665,7 +689,6 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         handle under the cursor as a side effect of the arbitration
         call (the control-point hover grammar).
         """
-        import sys
 
         try:
             carrier = self._data_node
@@ -711,6 +734,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
                 return True, distance2
             return False, sys.float_info.max
         except Exception:  # pragma: no cover - C++ boundary must never raise
+            self._log_boundary_error("CanProcessInteractionEvent")
             return False, sys.float_info.max
 
     def ProcessInteractionEvent(self, eventData: Any) -> bool:  # noqa: N802 - VTK verb
@@ -817,6 +841,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
             # (ADR-0033); this Pipeline handles only the Init placements above.
             return False
         except Exception:  # pragma: no cover - C++ boundary must never raise
+            self._log_boundary_error("ProcessInteractionEvent")
             return False
 
     def _place_slicing_plane_init_point(self, world: Any) -> int | None:
@@ -893,7 +918,6 @@ class LiverBezierSurfacePipeline(_PipelineBase):
 
     def _nearest_init_handle_in_display(self, renderer: Any, eventData: Any):
         """``(index, distance2)`` of the Init handle nearest the event pixel."""
-        import sys
 
         carrier = self._data_node
         if carrier is None:
@@ -1417,7 +1441,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
 
             self.RequestRender()
         except Exception:  # pragma: no cover - C++ boundary must never raise
-            pass
+            self._log_boundary_error("_on_node_modified")
 
 
 # --------------------------------------------------------------------------- #

@@ -287,6 +287,21 @@ if(DEFINED Python3_EXECUTABLE)
       LABELS "pytest;module-layer;LiverResections;mapper-wiring"
     )
 
+    # The Bezier surface Pipeline logs exceptions caught at its LayerDM
+    # boundary (once per distinct failure) instead of discarding them, so a
+    # resection that is created but never drawn leaves a trace in the error
+    # log.  Launched-only (LayerDMLib); SKIPS CLEANLY under bare pytest.
+    add_test(
+      NAME LiverResections_pipeline_boundary_errors_logged
+      COMMAND "${Python3_EXECUTABLE}" -m pytest
+        -q
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_pipeline_boundary_errors_logged.py"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(LiverResections_pipeline_boundary_errors_logged PROPERTIES
+      LABELS "pytest;module-layer;LiverResections"
+    )
+
     # #489 locator consumer (Representation half) -- BezierPlanningRepresentation
     # reads a single vtkMRMLLocatorNode's picked world point + its display-node
     # Radius and drives the real vtkOpenGLBezierResectionPolyDataMapper's locator
