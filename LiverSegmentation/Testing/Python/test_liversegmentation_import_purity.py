@@ -67,6 +67,9 @@ ROLES_IMPORT = "LiverSegmentationLib.roles"
 
 # The AI package that must NOT be imported at module-import time.
 FORBIDDEN_PACKAGE = "totalsegmentator"
+# Nor may import reach the TotalSegmentator extension's Python modules (ADR-0042:
+# its logic is fetched on the call path only) or the requirements it installs.
+FORBIDDEN_EXTENSION_MODULES = ("TotalSegmentator", "PyTorchUtils", "SlicerNNUNetLib")
 
 # Structured sentinels the child prints on its last stdout line.
 _RESULT_PURE = "PURE"  # import was inert (no pip_install, no totalsegmentator)
@@ -89,6 +92,7 @@ _CHILD_PROGRAM = textwrap.dedent(
 
     TARGET = sys.argv[1]
     FORBIDDEN = {FORBIDDEN_PACKAGE!r}
+    FORBIDDEN_ALL = ({FORBIDDEN_PACKAGE!r},) + {FORBIDDEN_EXTENSION_MODULES!r}
 
     pip_calls = []
 
@@ -113,12 +117,13 @@ _CHILD_PROGRAM = textwrap.dedent(
         pass
 
     def _guarded_import(name, *args, **kwargs):
-        if name.split(".", 1)[0] == FORBIDDEN:
+        if name.split(".", 1)[0] in FORBIDDEN_ALL:
             raise _ForbiddenImport(name)
         return real_import(name, *args, **kwargs)
 
     builtins.__import__ = _guarded_import
-    sys.modules.pop(FORBIDDEN, None)
+    for _name in FORBIDDEN_ALL:
+        sys.modules.pop(_name, None)
 
     def _emit(result, **extra):
         print(json.dumps(dict(result=result, **extra)))
@@ -145,9 +150,10 @@ _CHILD_PROGRAM = textwrap.dedent(
     if pip_calls:
         _emit({_RESULT_PIP!r}, calls=len(pip_calls))
         raise SystemExit(3)
-    if FORBIDDEN in sys.modules:
-        _emit({_RESULT_FORBIDDEN!r}, name=FORBIDDEN)
-        raise SystemExit(2)
+    for name in FORBIDDEN_ALL:
+        if name in sys.modules:
+            _emit({_RESULT_FORBIDDEN!r}, name=name)
+            raise SystemExit(2)
     _emit({_RESULT_PURE!r})
     raise SystemExit(0)
     """
@@ -195,8 +201,9 @@ def test_import_triggers_no_pip_install_and_no_totalsegmentator(target):
         "-- must be zero at import (ADR-0024 §'Lazy install')." + diag
     )
     assert result != _RESULT_FORBIDDEN, (
-        f"importing '{target}' pulled in '{FORBIDDEN_PACKAGE}' -- the AI "
-        "package must be imported only inside the call path (ADR-0024)." + diag
+        f"importing '{target}' pulled in {verdict.get('name')!r} -- the AI "
+        "package and the TotalSegmentator extension modules must be reached "
+        "only inside the call path (ADR-0024, ADR-0042)." + diag
     )
     assert result == _RESULT_PURE, (
         f"unexpected import-purity verdict for '{target}': {result!r}." + diag

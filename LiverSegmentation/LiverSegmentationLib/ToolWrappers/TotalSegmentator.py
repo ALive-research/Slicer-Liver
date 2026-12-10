@@ -1,25 +1,34 @@
 # Copyright (c) 2026, The Intervention Centre, Oslo University Hospital. All rights reserved.
 # Distributed under the OSI-approved BSD 3-Clause License.
 
-"""TotalSegmentator tool wrapper — lazy-installed AI backend for Stage 2.
+"""TotalSegmentator tool wrapper — AI backend for Stage 2.
 
-ADR-0024 §"Lazy install for AI backends": TotalSegmentator is a heavy
-dependency (multi-GB models, GPU recommended) and is therefore NOT declared
-as an ``EXTENSION_DEPENDS``.  It is pip-installed on first surgeon invocation
-of an AI feature, never at import time.
+ADR-0042 (superseding ADR-0024 §"Lazy install for AI backends"): the
+TotalSegmentator Slicer *extension* is a soft prerequisite, checked at run
+time and NOT declared as an ``EXTENSION_DEPENDS``.  Its Python requirements
+(PyTorch, nnU-Net, the TotalSegmentator package) are installed by the
+extension's own ``TotalSegmentatorLogic.setupPythonRequirements()`` after an
+explicit surgeon confirmation.  This wrapper never pip-installs anything.
+
+The backend is in one of three states (:func:`backendStatus`):
+
+  * ``BACKEND_EXTENSION_MISSING``    — the TotalSegmentator module is not
+    loaded; the surgeon must install the extension (nothing to set up here);
+  * ``BACKEND_REQUIREMENTS_MISSING`` — the module is loaded but its Python
+    requirements are absent or older than :data:`TOTALSEGMENTATOR_MIN_VERSION`;
+  * ``BACKEND_READY``                — inference can run.
 
 Import-time purity (pinned by
 ``Testing/Python/test_liversegmentation_import_purity.py``): this module must
-import cleanly with no network and no model download.  Concretely:
+import cleanly with no network and no model download.  ``slicer``, the
+TotalSegmentator module logic and the ``totalsegmentator`` package are reached
+on the call path only, and the requirement check reads package metadata
+without importing the packages.
 
-  * ``import totalsegmentator`` happens INSIDE the call path only
-    (``ensureBackendInstalled`` / ``run``), never at module top level.
-  * ``slicer.util.pip_install`` is reached only after an explicit surgeon
-    size-confirmation, and only on ``ImportError`` of the backend.
-
-On install failure (network, disk, GPU absence) the wrapper surfaces a clear
-error and leaves the manual Segment-Editor path available (ADR-0024
-§"Failure paths").
+On install failure (missing PyTorch/NNUNet extension, network, disk, user
+cancel) the wrapper logs the full error, keeps a short reason for the status
+surface (:func:`unavailableReason`) and leaves the manual Segment-Editor path
+available (ADR-0024 §"Failure paths").
 """
 
 from __future__ import annotations
@@ -28,22 +37,34 @@ import logging
 import re
 
 #
-# Lazy-install contract.  Kept as module-level named constants so the
-# size-confirmation copy and the pinned version floor are grep-able and
-# editable in one place (ADR-0024 §"Lazy install for AI backends").
+# Soft-prerequisite contract (ADR-0042).  Module-level named constants so the
+# confirmation copy, the version floor and the state names are grep-able and
+# editable in one place.
 #
 
 #: Human-readable download-size estimate shown in the install-confirm dialog.
 TOTALSEGMENTATOR_DOWNLOAD_SIZE = "~3 GB"
 
-#: PyPI requirement string with a pinned version floor.  A floor (not an exact
-#: pin) keeps the surgeon on a known-good minimum while allowing upstream
-#: bugfix uptake; the wrapper isolates upstream API churn (ADR-0024
-#: §Consequences "Per-tool wrappers isolate upstream API churn").
-TOTALSEGMENTATOR_REQUIREMENT = "TotalSegmentator>=2.4.0"
+#: Name of the Slicer module the TotalSegmentator extension registers.
+TOTALSEGMENTATOR_MODULE_NAME = "TotalSegmentator"
+
+#: Oldest TotalSegmentator Python package whose CLI and task names
+#: (``total`` / ``liver_vessels``, ``--roi_subset``) the inference targets
+#: below rely on.  The extension pins its own (newer) revision; the floor
+#: only rejects a stale package left from an earlier install.
+TOTALSEGMENTATOR_MIN_VERSION = "2.4.0"
+
+#: Python distributions the extension's setup installs and a backend run
+#: needs.  Checked through package metadata, never by importing them.
+REQUIRED_DISTRIBUTIONS = ("TotalSegmentator", "torch", "nnunetv2")
 
 #: The importable backend package name (distinct from the PyPI project name).
 BACKEND_MODULE_NAME = "totalsegmentator"
+
+#: Backend states reported by :func:`backendStatus`.
+BACKEND_EXTENSION_MISSING = "extension-missing"
+BACKEND_REQUIREMENTS_MISSING = "requirements-missing"
+BACKEND_READY = "ready"
 
 #: Backend task specs per structure-card SCT code.  Mirrors the
 #: ``Resources/Terminology/LabelToSCT/TotalSegmentator.json`` bridge
@@ -87,31 +108,110 @@ INFERENCE_TARGETS = {
 
 
 class TotalSegmentatorNotInstalled(RuntimeError):
-    """Raised when the backend is absent and install was declined or failed."""
+    """Raised when the backend is unavailable (extension, setup or decline)."""
 
 
-def _backend_importable() -> bool:
-    """Return True iff the TotalSegmentator backend imports here and now.
+#: Short reason of the last failed :func:`ensureBackendInstalled` (``None``
+#: after a success).  Read through :func:`unavailableReason`.
+_lastFailure: str | None = None
 
-    The import is performed INSIDE this function (call path), never at module
-    top level, so module import stays pure per ADR-0024 §"Lazy install".
+
+def _extensionPresent() -> bool:
+    """True iff the TotalSegmentator Slicer module is loaded in this Slicer.
+
+    Asks the module manager only — no module widget or logic is created, so
+    the status row can poll it cheaply.
     """
-    import importlib
+    try:
+        import slicer
+
+        return bool(slicer.app.moduleManager().module(TOTALSEGMENTATOR_MODULE_NAME))
+    except Exception:  # noqa: BLE001 — no app / no module manager: absent
+        return False
+
+
+def _extensionLogic():
+    """The TotalSegmentator module's logic, or ``None`` when unavailable."""
+    import slicer
 
     try:
-        importlib.import_module(BACKEND_MODULE_NAME)
-    except ImportError:
+        return slicer.util.getModuleLogic(TOTALSEGMENTATOR_MODULE_NAME)
+    except RuntimeError:
+        return None
+
+
+def _distributionVersion(name: str) -> str | None:
+    """Installed version of distribution ``name`` (metadata only), or None."""
+    import importlib.metadata
+
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def _versionAtLeast(installed: str, minimum: str) -> bool:
+    """``installed >= minimum`` (PEP 440; numeric fallback without packaging)."""
+    try:
+        from packaging.version import InvalidVersion, Version
+    except ImportError:  # pragma: no cover — Slicer ships packaging
+
+        def _key(text):
+            return tuple(int(part) for part in re.findall(r"\d+", text)[:3])
+
+        return _key(installed) >= _key(minimum)
+    try:
+        return Version(installed) >= Version(minimum)
+    except InvalidVersion:
         return False
-    return True
+
+
+def backendStatus() -> tuple:
+    """``(state, detail)``: which of the three backend states holds now.
+
+    ``state`` is one of the ``BACKEND_*`` constants; ``detail`` is a short,
+    surgeon-facing explanation (what is missing, or the ready version).
+    Cheap and side-effect free: no install, no import of the backend.
+    """
+    if not _extensionPresent():
+        return (
+            BACKEND_EXTENSION_MISSING,
+            "TotalSegmentator extension not installed — install it from the "
+            "Extensions Manager and restart Slicer",
+        )
+    versions = {name: _distributionVersion(name) for name in REQUIRED_DISTRIBUTIONS}
+    missing = [name for name, version in versions.items() if version is None]
+    if missing:
+        return (
+            BACKEND_REQUIREMENTS_MISSING,
+            "Python packages not set up yet ("
+            + ", ".join(missing)
+            + f"; one-time {TOTALSEGMENTATOR_DOWNLOAD_SIZE} download)",
+        )
+    installed = versions["TotalSegmentator"]
+    if not _versionAtLeast(installed, TOTALSEGMENTATOR_MIN_VERSION):
+        return (
+            BACKEND_REQUIREMENTS_MISSING,
+            f"TotalSegmentator {installed} is older than "
+            f"{TOTALSEGMENTATOR_MIN_VERSION} — set it up again",
+        )
+    return (BACKEND_READY, f"TotalSegmentator {installed}")
+
+
+def unavailableReason() -> str:
+    """Why the backend is not usable: the last install failure, else status."""
+    if _lastFailure:
+        return _lastFailure
+    return backendStatus()[1]
 
 
 def _confirmInstall(parent=None) -> bool:
     """Show a size-confirmation dialog; return True iff the surgeon accepts.
 
     Uses a Qt message box so the surgeon sees the download footprint before a
-    multi-GB install begins (ADR-0024 §"Lazy install": "prompts the surgeon
-    with a confirmation dialog").  Falls back to refusing the install in a
-    headless context where Qt has no usable dialog surface.
+    multi-GB install begins (ADR-0024 §"Lazy install", kept by ADR-0042).
+    Falls back to refusing the install in a headless context where Qt has no
+    usable dialog surface.
     """
     try:
         import qt
@@ -123,14 +223,15 @@ def _confirmInstall(parent=None) -> bool:
         return False
 
     message = (
-        f"Install TotalSegmentator? {TOTALSEGMENTATOR_DOWNLOAD_SIZE} download "
-        "+ GPU recommended.\n\n"
-        "The AI segmentation backend is downloaded on first use only. "
+        f"Set up TotalSegmentator? {TOTALSEGMENTATOR_DOWNLOAD_SIZE} download "
+        "(PyTorch, nnU-Net and TotalSegmentator), installed by the "
+        "TotalSegmentator extension. A GPU is recommended.\n\n"
+        "This happens once per Slicer installation. "
         "You can keep working with manual Segment Editor tools if you decline."
     )
     answer = qt.QMessageBox.question(
         parent,
-        "Install TotalSegmentator",
+        "Set up TotalSegmentator",
         message,
         qt.QMessageBox.Ok | qt.QMessageBox.Cancel,
         qt.QMessageBox.Cancel,
@@ -138,61 +239,86 @@ def _confirmInstall(parent=None) -> bool:
     return answer == qt.QMessageBox.Ok
 
 
+def _fail(reason: str) -> bool:
+    global _lastFailure
+    _lastFailure = reason
+    return False
+
+
 def ensureBackendInstalled(parent=None, confirm=True) -> bool:
-    """Ensure the TotalSegmentator backend is importable; install if needed.
+    """Ensure the backend is ready; set it up through the extension if needed.
 
-    Reusable hook (ADR-0024 §"Lazy install": "expose a reusable
-    ensureBackendInstalled() hook"; the settings panel pre-download affordance
-    reuses it).  Returns True iff the backend is importable on return.
+    Reusable hook (the Stage-2 Pre-download affordance reuses it).  Returns
+    True iff :func:`backendStatus` is ``BACKEND_READY`` on return; never
+    raises, so the caller can fall back to the manual Segment-Editor path.
 
-    Flow:
-      1. Already importable -> return True (no dialog, no install).
-      2. Absent + ``confirm`` -> show the size-confirm dialog; on decline
-         return False (manual path stays available).
-      3. ``slicer.util.pip_install`` the pinned requirement, then re-check the
-         import.  On any failure return False without raising, so the caller
-         can fall back to the manual Segment-Editor path.
-
-    The ``import totalsegmentator`` and ``slicer.util.pip_install`` calls live
-    here (call path), not at module top level — the import-purity invariant.
+    Flow (ADR-0042):
+      1. Ready -> True (no dialog, no install).
+      2. Extension missing -> False; nothing is installed (no pip fallback).
+      3. Requirements missing + ``confirm`` -> size-confirm dialog; on decline
+         return False.
+      4. ``TotalSegmentatorLogic.setupPythonRequirements()`` (the extension's
+         own installer, which may ask once more before PyTorch/nnU-Net), then
+         re-check.  Failures are logged in full; a short reason is kept for
+         :func:`unavailableReason`.
     """
-    if _backend_importable():
+    global _lastFailure
+    state, detail = backendStatus()
+    if state == BACKEND_READY:
+        _lastFailure = None
         return True
+    if state == BACKEND_EXTENSION_MISSING:
+        logging.warning("TotalSegmentator backend unavailable: %s.", detail)
+        return _fail(detail)
 
     if confirm and not _confirmInstall(parent):
-        logging.info("TotalSegmentator install declined by the surgeon.")
-        return False
+        logging.info("TotalSegmentator setup declined by the surgeon.")
+        return _fail("setup declined")
 
-    try:
-        import slicer
-
-        slicer.util.pip_install(TOTALSEGMENTATOR_REQUIREMENT)
-    except Exception as exc:  # noqa: BLE001 — surface any install failure mode
-        logging.error("TotalSegmentator install failed: %s", exc)
-        return False
-
-    if not _backend_importable():
-        logging.error(
-            "TotalSegmentator install reported success but the backend is "
-            "still not importable."
+    logic = _extensionLogic()
+    if logic is None:
+        logging.error("TotalSegmentator module logic is not available.")
+        return _fail(
+            "the TotalSegmentator module could not be loaded — check the "
+            "Extensions Manager and the error log"
         )
-        return False
 
+    logging.info("Setting up TotalSegmentator through the TotalSegmentator extension.")
+    try:
+        logic.setupPythonRequirements()
+    except Exception as exc:  # noqa: BLE001 — surface every install failure mode
+        logging.exception("TotalSegmentator setup failed: %s", exc)
+        if getattr(exc, "restartRequired", False):
+            return _fail(f"restart Slicer to finish the setup ({exc})")
+        return _fail(f"setup failed: {exc}")
+
+    import importlib
+
+    importlib.invalidate_caches()
+    state, detail = backendStatus()
+    if state != BACKEND_READY:
+        logging.error(
+            "TotalSegmentator setup finished but the backend is not ready: %s.",
+            detail,
+        )
+        return _fail(detail)
+    logging.info("TotalSegmentator backend ready (%s).", detail)
+    _lastFailure = None
     return True
 
 
 def run(parent=None, confirm=True):
-    """Entry point for an AI segmentation step (lazy-install guarded).
+    """Entry point for an AI segmentation step (setup-guarded).
 
-    Ensures the backend is installed (prompting on first use), then imports it
+    Ensures the backend is ready (prompting on first use), then imports it
     inside this call path and returns the imported module for the orchestrator
     to drive.  Raises :class:`TotalSegmentatorNotInstalled` when the backend is
     unavailable so the orchestrator can route the surgeon to the manual path.
     """
     if not ensureBackendInstalled(parent=parent, confirm=confirm):
         raise TotalSegmentatorNotInstalled(
-            "TotalSegmentator backend is not available; use the Segment "
-            "Editor manual path or retry the install."
+            f"TotalSegmentator backend is not available ({unavailableReason()}); "
+            "use the Segment Editor manual path."
         )
 
     import importlib
