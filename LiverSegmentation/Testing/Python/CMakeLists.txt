@@ -113,6 +113,12 @@ set(_liverseg_pytest_files
   test_liversegmentation_accept_sct_and_multifocal.py
   test_liversegmentation_structure_accepted_glyph.py
   test_liversegmentation_backend_status_row.py
+  # ADR-0042 -- the TotalSegmentator extension as a soft prerequisite: the
+  # wrapper's three backend states (extension missing / requirements
+  # missing / ready) and its setup through the extension's
+  # setupPythonRequirements(), with the extension mocked.  Pure-Python;
+  # runs bare.
+  test_liversegmentation_totalseg_backend_setup.py
   test_liversegmentation_segment_input_selection.py
   # ADR-0034 §Amendments -- the anatomy segments table on Slicer-native
   # primitives: setup mints-and-binds the canonical with its pre-seeded
