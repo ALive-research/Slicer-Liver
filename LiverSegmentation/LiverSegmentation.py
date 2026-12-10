@@ -190,7 +190,8 @@ class LiverSegmentation(ScriptedLoadableModule):
         Stage 2 (Anatomy Definition): builds the single canonical Segmentation
         node consumed by downstream stages.  Three routes, in any combination:
 
-        - AI segmentation (TotalSegmentator), downloaded on first use;
+        - AI segmentation (TotalSegmentator; needs the TotalSegmentator
+          extension, its Python packages are set up on first use);
         - manual editing with the embedded Segment Editor;
         - Import… — bring your own segmentation, no AI required.
 
@@ -422,8 +423,8 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
     main-thread QProcess queue — the GUI stays responsive; no blocking
     readline loop, no ``processEvents`` in handlers.
 
-    A Stage-2-local backend-status row (installed ✓/✗ + Pre-download) surfaces
-    the TotalSegmentator install state.  This is intentionally local to
+    A Stage-2-local backend-status row (ready ✓/✗ + Pre-download) surfaces
+    the TotalSegmentator backend state (ADR-0042).  This is intentionally local to
     Stage 2, NOT the Liver-shell settings panel that ADR-0024 §"Lazy install"
     / §Follow-on defers to a sub-affordance of the shell's Stage 6.
 
@@ -434,6 +435,7 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
     def __init__(self, parent=None):
         self.logic = None
         self._backendStatusLabel = None
+        self._preDownloadButton = None
         # Async run path (ADR-0034 §Decision 5): the QProcess job queue plus
         # the widget's per-job bookkeeping — the structure codes each job
         # covers (fanned into per-structure progress rows) and one progress
@@ -1034,12 +1036,13 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
                 "Tag a PortalVenous volume in Case Setup (Stage 1) first."
             )
             return
-        if not self._ensureBackend():
-            wrapper = _totalSegmentatorWrapper()
+        ready = self._ensureBackend()
+        self._refreshBackendStatus()
+        if not ready:
+            reason = _totalSegmentatorWrapper().unavailableReason()
             self._statusLabel.setText(
-                "TotalSegmentator is not installed — Run again to install "
-                f"({wrapper.TOTALSEGMENTATOR_DOWNLOAD_SIZE}), or use Edit in "
-                "Segment Editor."
+                f"TotalSegmentator is not available: {reason}. "
+                "You can use Edit in Segment Editor meanwhile."
             )
             return
         self._enqueueStructures([code for _segment, code in selections], volume)
@@ -1568,8 +1571,9 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
     def _buildBackendStatusRow(self):
         """Build the Stage-2-local backend-status + Pre-download row.
 
-        Reflects ``ToolWrappers.TotalSegmentator.ensureBackendInstalled``
-        truthiness (installed ✓/✗); Pre-download calls
+        Reflects ``ToolWrappers.TotalSegmentator.backendStatus`` (ready ✓,
+        else ✗ with what is missing: the extension, or its Python
+        requirements — ADR-0042); Pre-download calls
         ``ensureBackendInstalled(confirm=False)`` and mints no node — the
         click is the surgeon's opt-in (ADR-0024 §"Lazy install").
 
@@ -1582,6 +1586,7 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
         row = slicer.util.loadUI(self.resourcePath("UI/BackendStatusRow.ui"))
         ui = slicer.util.childWidgetVariables(row)
         self._backendStatusLabel = ui.BackendStatusLabel
+        self._preDownloadButton = ui.PreDownloadButton
         ui.PreDownloadButton.connect("clicked()", self.onPreDownload)
         return row
 
@@ -1861,16 +1866,35 @@ class LiverSegmentationWidget(ScriptedLoadableModuleWidget, VTKObservationMixin)
         §"Lazy install").  Pre-downloading the model is NOT a Run: no
         segmentation node is created.
         """
-        _totalSegmentatorWrapper().ensureBackendInstalled(confirm=False)
+        wrapper = _totalSegmentatorWrapper()
+        if (
+            not wrapper.ensureBackendInstalled(confirm=False)
+            and self._statusLabel is not None
+        ):
+            self._statusLabel.setText(
+                f"TotalSegmentator setup: {wrapper.unavailableReason()}."
+            )
         self._refreshBackendStatus()
 
     def _refreshBackendStatus(self):
+        """Show the three backend states (ADR-0042) on the status row.
+
+        Extension missing -> ✗ + "install the extension" and Pre-download
+        disabled (there is nothing this module can set up); requirements
+        missing -> ✗ + what is missing, Pre-download enabled; ready -> ✓.
+        """
         if self._backendStatusLabel is None:
             return
-        installed = _totalSegmentatorWrapper()._backend_importable()
-        glyph = "✓" if installed else "✗"
-        state = "installed" if installed else "not installed"
-        self._backendStatusLabel.setText(f"AI backend (TotalSegmentator): {glyph} {state}")
+        wrapper = _totalSegmentatorWrapper()
+        state, detail = wrapper.backendStatus()
+        glyph = "✓" if state == wrapper.BACKEND_READY else "✗"
+        self._backendStatusLabel.setText(
+            f"AI backend (TotalSegmentator): {glyph} {detail}"
+        )
+        if self._preDownloadButton is not None:
+            self._preDownloadButton.setEnabled(
+                state == wrapper.BACKEND_REQUIREMENTS_MISSING
+            )
 
     def _onSceneChanged(self, caller=None, event=None):
         self._bindSegmentsTable()
@@ -2552,8 +2576,9 @@ class LiverSegmentationLogic(ScriptedLoadableModuleLogic):
         wrapper = _totalSegmentatorWrapper()
         if not wrapper.ensureBackendInstalled():
             raise wrapper.TotalSegmentatorNotInstalled(
-                "TotalSegmentator backend is not available; use the Segment "
-                "Editor manual path or retry the install."
+                "TotalSegmentator backend is not available "
+                f"({wrapper.unavailableReason()}); use the Segment Editor "
+                "manual path."
             )
 
         spec = wrapper.INFERENCE_TARGETS.get(str(sctTarget))

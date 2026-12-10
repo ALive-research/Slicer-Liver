@@ -7,8 +7,9 @@ ADR-0024 §"Lazy install for AI backends": Stage 2 surfaces a *local*
 backend-status affordance (installed ✓/✗ + a Pre-download button), NOT a
 Liver-shell settings panel.  Two invariants:
 
-  * The status row reflects ``ToolWrappers.TotalSegmentator.ensureBackendInstalled``
-    truthiness — installed ✓ when the backend imports, ✗ when it does not.
+  * The status row reflects ``ToolWrappers.TotalSegmentator.backendStatus``
+    (ADR-0042): ✓ when ready, ✗ with what is missing otherwise — the
+    TotalSegmentator extension, or its Python requirements.
   * The Pre-download affordance calls ``ensureBackendInstalled(confirm=False)``
     (no second size dialog; the surgeon already opted in by clicking
     Pre-download) and mints **no** segmentation node — pre-downloading the
@@ -240,6 +241,43 @@ def test_predownload_button_calls_ensurebackend_confirm_false_no_node(
         "Pre-download must mint NO segmentation node -- downloading the "
         "model is not a Run (ADR-0024 §'Lazy install')."
     )
+
+
+@pytest.mark.parametrize(
+    "state_name, glyph, predownload_enabled",
+    [
+        ("BACKEND_EXTENSION_MISSING", "✗", False),
+        ("BACKEND_REQUIREMENTS_MISSING", "✗", True),
+        ("BACKEND_READY", "✓", False),
+    ],
+)
+def test_status_row_shows_the_three_backend_states(
+    monkeypatch, qt_widgets, state_name, glyph, predownload_enabled
+):
+    """The row names the backend state (ADR-0042), not just installed ✓/✗.
+
+    Extension missing -> ✗ + the install hint and Pre-download disabled
+    (nothing this module can set up); requirements missing -> ✗ + what is
+    missing, Pre-download enabled; ready -> ✓.  The state comes from the
+    wrapper's ``backendStatus()`` (mocked: no extension in CI).
+    """
+    from conftest import _import_slicer_or_skip, _require_mrml_scene
+
+    _require_mrml_scene()
+    slicer = _import_slicer_or_skip()
+    widget = _widget_or_skip(slicer, qt_widgets)
+
+    import LiverSegmentationLib.ToolWrappers.TotalSegmentator as ts  # noqa: N813
+
+    state = getattr(ts, state_name)
+    detail = f"detail for {state}"
+    monkeypatch.setattr(ts, "backendStatus", lambda: (state, detail))
+
+    widget._refreshBackendStatus()
+
+    text = widget._backendStatusLabel.text
+    assert glyph in text and detail in text, text
+    assert widget._preDownloadButton.enabled is predownload_enabled
 
 
 if __name__ == "__main__":
