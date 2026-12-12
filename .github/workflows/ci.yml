@@ -55,10 +55,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js (for mermaid-cli)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
@@ -176,7 +176,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # ---------------------------------------------------------------------
       # Skip the ~6 min Slicer build + CTest run when a PR touches only
@@ -216,7 +216,7 @@ jobs:
       - name: Detect non-docs change
         id: changes
         if: github.event_name == 'pull_request'
-        uses: tj-actions/changed-files@v45
+        uses: tj-actions/changed-files@v47
         with:
           files_ignore: |
             Docs/**
@@ -424,7 +424,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Mirror build-test's docs-only skip: pure-docs PRs do not need
       # the coverage job either.  Identical ignore list with the
@@ -434,7 +434,7 @@ jobs:
       - name: Detect non-docs change
         id: changes
         if: github.event_name == 'pull_request'
-        uses: tj-actions/changed-files@v45
+        uses: tj-actions/changed-files@v47
         with:
           files_ignore: |
             Docs/**
@@ -746,7 +746,7 @@ jobs:
       # Splitting the step is what makes the cxx/py split real.
       - name: Upload C++ coverage to Codecov
         if: github.event_name != 'pull_request' || steps.changes.outputs.any_changed == 'true'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           files: ./coverage-cxx.xml
           flags: cxx
@@ -771,7 +771,7 @@ jobs:
 
       - name: Upload Python coverage to Codecov
         if: github.event_name != 'pull_request' || steps.changes.outputs.any_changed == 'true'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           files: ./coverage-py.xml
           flags: py
