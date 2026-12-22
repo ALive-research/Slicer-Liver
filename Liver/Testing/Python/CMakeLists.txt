@@ -205,7 +205,7 @@ set(_launched_test_roots
   "${CMAKE_SOURCE_DIR}/LiverSegmentation/Testing/Python"
 )
 
-# The Slicer command line up to the test roots.
+# The Slicer command line up to the test roots, shared by the two rows below.
 set(_launched_slicer_command
   "${_slicer_launcher}"
     --no-main-window
@@ -244,5 +244,22 @@ add_test(
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 set_tests_properties(pytest_launched PROPERTIES
+  LABELS "pytest;launched"
+)
+
+# Crashes a real Slicer on purpose, through the same launcher, driver and
+# checker as pytest_launched.  Green only if the crash was reached AND both
+# signs of it (exit code, missing marker) came through, so the row turns red
+# as soon as anything starts to hide crashes.  Pass the directory, not the
+# file: Slicer runs a .py file named on its command line instead of the driver.
+add_test(
+  NAME launched_crash_selftest
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_launched.py"
+    --expect-crash
+    ${_launched_slicer_command}
+    "${CMAKE_SOURCE_DIR}/Liver/Testing/CrashOnPurpose"
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+set_tests_properties(launched_crash_selftest PROPERTIES
   LABELS "pytest;launched"
 )

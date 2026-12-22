@@ -4,7 +4,8 @@
 """Contract of ``check_launched.py``: which launched runs count as green.
 
 Each case runs the real checker and the real driver as child processes on
-throwaway tests, without Slicer.
+throwaway tests, without Slicer.  ``launched_crash_selftest`` covers the
+same path with a real Slicer.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import pytest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _CHECKER = os.path.join(_HERE, "check_launched.py")
 _DRIVER = os.path.join(_HERE, "run_pytest_launched.py")
+_CRASH = os.path.join(os.path.dirname(_HERE), "CrashOnPurpose")
 
 _TWO_PASSES = """
     def test_a(): pass
@@ -106,3 +108,18 @@ def test_crash_is_red_even_if_the_exit_code_is_hidden(tmp_path):
     root = _root(tmp_path, "one", "import os, signal\ndef test_a(): os.kill(os.getpid(), signal.SIGSEGV)\n")
     result = _check(["--min-passed", "1"], [root], hide_exit_code=True)
     _assert_red(result, "no end-of-run marker")
+
+
+def test_self_test_is_green_on_a_reported_crash():
+    result = _check(["--expect-crash"], [_CRASH])
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_self_test_is_red_if_the_crash_is_hidden():
+    result = _check(["--expect-crash"], [_CRASH], hide_exit_code=True)
+    _assert_red(result, "Slicer crashed but the exit code is 0")
+
+
+def test_self_test_is_red_if_nothing_crashed(tmp_path):
+    result = _check(["--expect-crash"], [_root(tmp_path, "one", _TWO_PASSES)])
+    _assert_red(result, "the deliberate crash was never reached")
