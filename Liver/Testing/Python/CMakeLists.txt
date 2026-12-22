@@ -64,6 +64,8 @@ set(_liver_shell_pytest_files
   # Harness-contract + skip-path-preservation guards for the launched-
   # Slicer pytest driver (run_pytest_launched.py).  See ADR-0008 §6.
   test_run_pytest_launched_contract.py
+  # What check_launched.py accepts as a green launched run.
+  test_check_launched_contract.py
   test_bare_pytest_skip_path_preserved.py
 )
 
@@ -203,9 +205,9 @@ set(_launched_test_roots
   "${CMAKE_SOURCE_DIR}/LiverSegmentation/Testing/Python"
 )
 
-add_test(
-  NAME pytest_launched
-  COMMAND "${_slicer_launcher}"
+# The Slicer command line up to the test roots.
+set(_launched_slicer_command
+  "${_slicer_launcher}"
     --no-main-window
     --no-splash
     # --testing runs against fresh temporary settings so the launcher does NOT
@@ -225,6 +227,19 @@ add_test(
     --additional-module-paths ${_liver_additional_module_paths}
     --python-script "${CMAKE_CURRENT_SOURCE_DIR}/run_pytest_launched.py"
     --
+)
+
+# check_launched.py starts Slicer and judges the run from outside: exit code
+# 0, the driver's end-of-run marker, at least this many passes in total and at
+# least one in every root.  Recent complete runs had 1028 to 1052 passes.
+# Raise the number as the suite grows; lowering it needs a reason in the PR.
+set(_launched_min_passed 1000)
+
+add_test(
+  NAME pytest_launched
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_launched.py"
+    --min-passed ${_launched_min_passed}
+    ${_launched_slicer_command}
     ${_launched_test_roots}
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )

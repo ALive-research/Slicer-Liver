@@ -44,6 +44,14 @@ broken invocation, not a green run.  Because pytest already returns a
 non-zero code for every one of these, faithful propagation IS the
 fail-closed guarantee -- the driver must not remap any of them to 0.
 
+End-of-run marker
+-----------------
+An exit code cannot tell "everything ran" from "the process ended early
+with 0", from "every test skipped", or from "one of several roots was
+empty".  When ``LIVER_PYTEST_RESULT`` names a file, the driver writes the
+exit code and the number of passes per root there after pytest returns.
+``check_launched.py``, which starts Slicer for CTest, reads it.
+
 See also
 --------
 * Docs/adr/0008-testing-strategy.md §1, §6
@@ -52,8 +60,12 @@ See also
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+
+# Path of the end-of-run marker; set by check_launched.py.
+_RESULT_ENV = "LIVER_PYTEST_RESULT"
 
 # Test-only escape hatch.  The contract self-test
 # (test_run_pytest_launched_contract.py) drives this script as a
@@ -114,6 +126,31 @@ def _unshadow_pypi_packaging() -> None:
             sys.modules.pop("packaging", None)
 
 
+class _PassCounter:
+    """Pytest plugin: count the passed tests under each test root."""
+
+    def __init__(self, args: list[str]) -> None:
+        # The arguments may include pytest options; only paths are roots.
+        self.passed = {arg: 0 for arg in args if os.path.exists(arg)}
+        self._root_of: dict[str, str] = {}
+
+    def pytest_itemcollected(self, item) -> None:
+        path = os.path.realpath(item.path)
+        for root in self.passed:
+            real_root = os.path.realpath(root)
+            if path == real_root or path.startswith(real_root + os.sep):
+                self._root_of[item.nodeid] = root
+                return
+
+    def pytest_runtest_logreport(self, report) -> None:
+        # An unexpected pass of an xfail test is not a pass, as in pytest's
+        # own summary.
+        if report.when == "call" and report.passed and not hasattr(report, "wasxfail"):
+            root = self._root_of.get(report.nodeid)
+            if root is not None:
+                self.passed[root] += 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run pytest against the supplied roots and return its exit code.
 
@@ -124,12 +161,23 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
 
+    # Taken out of the environment before any test runs: the suite starts
+    # this driver again as a child process (its contract test), and a child
+    # that inherited the path would write the marker mid-run.
+    result_path = os.environ.pop(_RESULT_ENV, None)
+
     _unshadow_pypi_packaging()
     _disable_quit_on_last_window_closed()
 
     import pytest
 
-    return int(pytest.main(_test_roots(argv)))
+    args = _test_roots(argv)
+    counter = _PassCounter(args)
+    code = int(pytest.main(args, plugins=[counter]))
+    if result_path:
+        with open(result_path, "w", encoding="utf-8") as marker:
+            json.dump({"exit_code": code, "passed": counter.passed}, marker)
+    return code
 
 
 def _disable_quit_on_last_window_closed() -> None:
