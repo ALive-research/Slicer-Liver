@@ -15,7 +15,8 @@
 #                   Docs/adr/0021-coverage-measurement.md the job is
 #                   intentionally NON-BLOCKING in its first cut — not on
 #                   branch protection's required list; the PR-comment
-#                   diff coverage is the signal.
+#                   diff coverage is the signal.  It still turns red when
+#                   one of its CTest steps fails, crashes or runs no tests.
 
 name: CI
 
@@ -389,9 +390,13 @@ jobs:
   #
   # The job is intentionally NON-BLOCKING in its first cut: do NOT add
   # `coverage (slicer-main, Linux)` to branch-protection's required
-  # checks.  The signal is the PR comment (line-by-line diff coverage),
-  # not the job's pass/fail status.  ADR-0021 §"Why no absolute
-  # threshold" — informational only.
+  # checks.  The coverage signal is the PR comment (line-by-line diff
+  # coverage); the percentage never fails the job.  ADR-0021 §"Why no
+  # absolute threshold" — informational only.
+  #
+  # The tests are a different matter: a CTest step that fails or crashes
+  # is recorded in CTEST_FAILED / LAUNCHED_FAILED, the reports are still
+  # uploaded, and the last step then turns the job red.
   #
   # The first run after this PR merges will likely fail or report
   # partial data until the maintainer authorises the Codecov GitHub
@@ -601,11 +606,12 @@ jobs:
           # Python-coverage env injected, so excluding it here avoids a
           # double run.  Coverage % drift between the two jobs is
           # acceptable as long as the same set of tests actually runs in
-          # both.  fail_ci_if_error is false on the upload step so a
-          # single failed instrumented test does not block the rest of
-          # the PR.
+          # both.  A failure does not stop here: it is recorded, the
+          # reports are still generated and uploaded, and the last step
+          # of the job turns it red.
           ctest -V --no-tests=error \
-                --exclude-regex '^(LiverBezierVisualTest_.*|pytest_launched)$' || true
+                --exclude-regex '^(LiverBezierVisualTest_.*|pytest_launched)$' \
+            || echo "CTEST_FAILED=1" >> "$GITHUB_ENV"
 
       - name: Generate coverage-cxx.xml (gcovr)
         if: github.event_name != 'pull_request' || steps.changes.outputs.any_changed == 'true'
@@ -681,7 +687,7 @@ jobs:
             --cov=SlicerLiverInteractionLib \
             --cov=VascularTerritories \
             --cov-report= \
-            || true
+            || echo "::warning::The bare Python coverage run did not finish cleanly (see this step's log); Python coverage may be partial."
 
       # Python coverage, leg 2 of 2 — the LAUNCHED row, with coverage
       # injected via PYTEST_ADDOPTS (pytest.main in
@@ -689,8 +695,8 @@ jobs:
       # the STAGED module tree, so --cov targets the build's
       # qt-scripted-modules dir; .coveragerc [paths] + the fix script
       # below fold those records back onto the source files.
-      # Non-blocking (|| true): the launched row itself is exercised as
-      # a gate in build-test; here it only contributes coverage data.
+      # A failure or crash is recorded, not hidden: the reports are still
+      # uploaded, then the last step of the job turns it red.
       - name: Python coverage (launched row)
         if: github.event_name != 'pull_request' || steps.changes.outputs.any_changed == 'true'
         env:
@@ -700,12 +706,14 @@ jobs:
           set -euo pipefail
           staged="$(ls -d "$GITHUB_WORKSPACE"/build-coverage/lib/Slicer-*/qt-scripted-modules 2>/dev/null | head -1 || true)"
           if [ -z "${staged}" ]; then
-            echo "::warning::No staged qt-scripted-modules dir found — skipping launched Python coverage."
+            echo "::warning::No staged qt-scripted-modules dir found — the launched row cannot run."
+            echo "LAUNCHED_FAILED=1" >> "$GITHUB_ENV"
             exit 0
           fi
           export PYTEST_ADDOPTS="--cov=${staged} --cov-report= -p no:cacheprovider"
           cd build-coverage
-          ctest -V --no-tests=error --tests-regex '^pytest_launched$' || true
+          ctest -V --no-tests=error --tests-regex '^pytest_launched$' \
+            || echo "LAUNCHED_FAILED=1" >> "$GITHUB_ENV"
 
       # Merge the two legs into coverage-py.xml.  ``coverage combine``
       # applies the .coveragerc [paths] aliases (staged Lib packages ->
@@ -777,3 +785,12 @@ jobs:
           flags: py
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
+
+      # Last on purpose: the reports above are uploaded either way, but a
+      # job whose tests failed or crashed must not be green.
+      - name: Fail if an instrumented test failed or crashed
+        if: env.CTEST_FAILED == '1' || env.LAUNCHED_FAILED == '1'
+        run: |
+          [ "${CTEST_FAILED:-}" != 1 ] || echo "::error::Step 'Test (CTest, instrumented)' failed; see its log."
+          [ "${LAUNCHED_FAILED:-}" != 1 ] || echo "::error::Step 'Python coverage (launched row)' failed; see its log."
+          exit 1
