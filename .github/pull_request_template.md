@@ -3,7 +3,7 @@ Thanks for the contribution. Keep this template brief and reviewable;
 drop the helper comments before merging if they no longer apply.
 
 Keep the above-the-fold sections (Summary, ADR refs, Conformance, Test
-plan, UX impact) short and scannable.  Long-form context, design tree,
+plan, Red checks, UX impact) short and scannable.  Long-form context, design tree,
 and rejected alternatives belong in the collapsed Detailed rationale
 block at the bottom.
 -->
@@ -47,6 +47,16 @@ For PRs that don't realise an ADR: `N/A — tactical change`.
 
 - [ ]
 - [ ]
+
+## Red checks at merge
+
+<!--
+"None", or one line per red check: its name, a link to the run, why
+merging is safe, and the issue that will fix it.
+A crash is never a valid reason.
+-->
+
+-
 
 ## UX impact
 
