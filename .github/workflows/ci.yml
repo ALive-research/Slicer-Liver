@@ -16,7 +16,7 @@
 #                   intentionally NON-BLOCKING in its first cut — not on
 #                   branch protection's required list; the PR-comment
 #                   diff coverage is the signal.  It still turns red when
-#                   one of its CTest steps fails, crashes or runs no tests.
+#                   one of its test steps fails, crashes or runs no tests.
 
 name: CI
 
@@ -394,9 +394,9 @@ jobs:
   # coverage); the percentage never fails the job.  ADR-0021 §"Why no
   # absolute threshold" — informational only.
   #
-  # The tests are a different matter: a CTest step that fails or crashes
-  # is recorded in CTEST_FAILED / LAUNCHED_FAILED, the reports are still
-  # uploaded, and the last step then turns the job red.
+  # The tests are a different matter: a test step that fails or crashes is
+  # recorded in CTEST_FAILED, BARE_PYTEST_FAILED or LAUNCHED_FAILED, the
+  # reports are still uploaded, and the last step then turns the job red.
   #
   # The first run after this PR merges will likely fail or report
   # partial data until the maintainer authorises the Codecov GitHub
@@ -687,7 +687,7 @@ jobs:
             --cov=SlicerLiverInteractionLib \
             --cov=VascularTerritories \
             --cov-report= \
-            || echo "::warning::The bare Python coverage run did not finish cleanly (see this step's log); Python coverage may be partial."
+            || echo "BARE_PYTEST_FAILED=1" >> "$GITHUB_ENV"
 
       # Python coverage, leg 2 of 2 — the LAUNCHED row, with coverage
       # injected via PYTEST_ADDOPTS (pytest.main in
@@ -789,8 +789,9 @@ jobs:
       # Last on purpose: the reports above are uploaded either way, but a
       # job whose tests failed or crashed must not be green.
       - name: Fail if an instrumented test failed or crashed
-        if: env.CTEST_FAILED == '1' || env.LAUNCHED_FAILED == '1'
+        if: env.CTEST_FAILED == '1' || env.BARE_PYTEST_FAILED == '1' || env.LAUNCHED_FAILED == '1'
         run: |
           [ "${CTEST_FAILED:-}" != 1 ] || echo "::error::Step 'Test (CTest, instrumented)' failed; see its log."
+          [ "${BARE_PYTEST_FAILED:-}" != 1 ] || echo "::error::Step 'Python coverage (bare, Slicer Python)' failed; see its log."
           [ "${LAUNCHED_FAILED:-}" != 1 ] || echo "::error::Step 'Python coverage (launched row)' failed; see its log."
           exit 1
