@@ -1,6 +1,6 @@
 # 0027. Invariant-test-first discipline for v2.0 implementation
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded in part by [ADR-0045](0045-retire-the-role-agents.md)
 - **Date:** 2026-05-21
 - **Deciders:** R. Palomar
 - **Diagrams:** inline below.
