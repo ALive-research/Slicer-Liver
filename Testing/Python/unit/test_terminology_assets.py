@@ -10,7 +10,7 @@ Verifies four invariants:
 2. The main terminology JSON conforms to the dcmqi
    `segment-context-schema.json` (the same schema Slicer's bundled
    `DICOM-Master.json` declares).  Validation runs in any Python with
-   `jsonschema`; skipped when unavailable or when offline.
+   `jsonschema`, against the copies in `dcmqi_schemas/`; no network needed.
 3. The main terminology JSON loads via Slicer's Terminologies module logic
    (`vtkSlicerTerminologiesModuleLogic`).  Requires Slicer's Python;
    `importorskip` skips outside that environment.
@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import urllib.request
 
 import pytest
 
@@ -33,14 +32,23 @@ TERMINOLOGY_DIR = REPO_ROOT / "Resources" / "Terminology"
 MAIN_FILE = TERMINOLOGY_DIR / "SlicerLiver-Terminology.json"
 LABEL_BRIDGES = sorted((TERMINOLOGY_DIR / "LabelToSCT").glob("*.json"))
 
-# Current canonical location of the dcmqi schema (relocated from
-# doc/segment-context-schema.json to doc/schemas/segment-context-schema.json
-# upstream; Slicer's bundled JSONs still reference the old URL but the
-# schema content is identical).
-DCMQI_SCHEMA_URL = (
-    "https://raw.githubusercontent.com/qiicr/dcmqi/master"
-    "/doc/schemas/segment-context-schema.json"
-)
+DCMQI_SCHEMA_DIR = pathlib.Path(__file__).resolve().parent / "dcmqi_schemas"
+
+
+def _dcmqi_validator():
+    """Validator for dcmqi's segment-context schema that never downloads."""
+    jsonschema = pytest.importorskip("jsonschema")
+    from referencing import Registry, Resource
+
+    schemas = [json.loads(p.read_text()) for p in DCMQI_SCHEMA_DIR.glob("*.json")]
+    # With a registry given, a link to a schema outside it is an error.
+    registry = Registry().with_resources(
+        (schema["id"], Resource.from_contents(schema)) for schema in schemas
+    )
+    main_schema = json.loads(
+        (DCMQI_SCHEMA_DIR / "segment-context-schema.json").read_text()
+    )
+    return jsonschema.Draft4Validator(main_schema, registry=registry)
 
 
 def test_main_terminology_file_exists():
@@ -58,15 +66,16 @@ def test_files_are_valid_json(path):
 
 
 def test_main_terminology_validates_against_dcmqi_schema():
-    jsonschema = pytest.importorskip("jsonschema")
-    try:
-        with urllib.request.urlopen(DCMQI_SCHEMA_URL, timeout=15) as r:
-            schema = json.loads(r.read())
-    except Exception as exc:
-        pytest.skip(f"dcmqi schema fetch failed (offline?): {exc}")
+    _dcmqi_validator().validate(json.loads(MAIN_FILE.read_text()))
 
+
+def test_dcmqi_schema_rejects_an_impossible_colour():
+    """The colour rule sits behind both links, so this shows they are followed."""
     data = json.loads(MAIN_FILE.read_text())
-    jsonschema.validate(data, schema)
+    liver = data["SegmentationCodes"]["Category"][0]["Type"][0]
+    liver["recommendedDisplayRGBValue"] = [256, 0, 0]
+    errors = [e.message for e in _dcmqi_validator().iter_errors(data)]
+    assert errors == ["256 is greater than the maximum of 255"]
 
 
 def test_main_terminology_loads_in_slicer():
