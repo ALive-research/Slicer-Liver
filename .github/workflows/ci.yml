@@ -611,6 +611,7 @@ jobs:
           # of the job turns it red.
           ctest -V --no-tests=error \
                 --exclude-regex '^(LiverBezierVisualTest_.*|pytest_launched)$' \
+            2>&1 | tee "$RUNNER_TEMP/ctest.log" \
             || echo "CTEST_FAILED=1" >> "$GITHUB_ENV"
 
       - name: Generate coverage-cxx.xml (gcovr)
@@ -687,6 +688,7 @@ jobs:
             --cov=SlicerLiverInteractionLib \
             --cov=VascularTerritories \
             --cov-report= \
+            2>&1 | tee "$RUNNER_TEMP/bare-pytest.log" \
             || echo "BARE_PYTEST_FAILED=1" >> "$GITHUB_ENV"
 
       # Python coverage, leg 2 of 2 — the LAUNCHED row, with coverage
@@ -713,6 +715,7 @@ jobs:
           export PYTEST_ADDOPTS="--cov=${staged} --cov-report= -p no:cacheprovider"
           cd build-coverage
           ctest -V --no-tests=error --tests-regex '^pytest_launched$' \
+            2>&1 | tee "$RUNNER_TEMP/launched-pytest.log" \
             || echo "LAUNCHED_FAILED=1" >> "$GITHUB_ENV"
 
       # Merge the two legs into coverage-py.xml.  ``coverage combine``
@@ -787,11 +790,17 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
       # Last on purpose: the reports above are uploaded either way, but a
-      # job whose tests failed or crashed must not be green.
+      # job whose tests failed or crashed must not be green.  It repeats the
+      # failed tests here, because the uploads push their output far up.
       - name: Fail if an instrumented test failed or crashed
         if: env.CTEST_FAILED == '1' || env.BARE_PYTEST_FAILED == '1' || env.LAUNCHED_FAILED == '1'
         run: |
           [ "${CTEST_FAILED:-}" != 1 ] || echo "::error::Step 'Test (CTest, instrumented)' failed; see its log."
           [ "${BARE_PYTEST_FAILED:-}" != 1 ] || echo "::error::Step 'Python coverage (bare, Slicer Python)' failed; see its log."
           [ "${LAUNCHED_FAILED:-}" != 1 ] || echo "::error::Step 'Python coverage (launched row)' failed; see its log."
+          logs=()
+          [ "${CTEST_FAILED:-}" != 1 ] || logs+=("$RUNNER_TEMP/ctest.log")
+          [ "${BARE_PYTEST_FAILED:-}" != 1 ] || logs+=("$RUNNER_TEMP/bare-pytest.log")
+          [ "${LAUNCHED_FAILED:-}" != 1 ] || logs+=("$RUNNER_TEMP/launched-pytest.log")
+          python3 .github/scripts/summarize_test_failures.py "${logs[@]}" || true
           exit 1
