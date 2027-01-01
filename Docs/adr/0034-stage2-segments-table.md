@@ -1,6 +1,6 @@
 # 0034. Stage-2 anatomy segments table, tool registry, and background job queue
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded in part by [ADR-0048](0048-vessel-tools-own-module.md)
 - **Date:** 2026-07-09
 - **Deciders:** Rafael Palomar
 - **Diagrams:** table mock inline (§1); no separate diagram file yet
