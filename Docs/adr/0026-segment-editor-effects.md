@@ -1,6 +1,6 @@
 # 0026. Segment Editor effects in Slicer-Liver
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0048](0048-vessel-tools-own-module.md)
 - **Date:** 2026-05-21
 - **Deciders:** R. Palomar
 - **Diagrams:** inline below.

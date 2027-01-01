@@ -62,6 +62,7 @@ adr/0040-poisson-surface-reconstruction.md
 adr/0041-ci-on-prebuilt-slicer-nightly.md
 adr/0042-totalsegmentator-extension-soft-prerequisite.md
 adr/0045-retire-the-role-agents.md
+adr/0048-vessel-tools-own-module.md
 ```
 
 ```{toctree}
@@ -81,6 +82,13 @@ design/volumetry-seeds-layerdm-plan.md
 design/volumetry-workflow-consistency-critique.md
 design/volumetry-data-first-redesign.md
 design/territory-protection-validation-plan.md
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Architecture
+
+architecture/target-vessel-tree.md
 ```
 
 ```{toctree}

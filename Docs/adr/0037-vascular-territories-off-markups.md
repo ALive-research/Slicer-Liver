@@ -1,6 +1,6 @@
 # 0037. VascularTerritories transition off markups onto LayerDM custom artifacts + table UI
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded in part by [ADR-0048](0048-vessel-tools-own-module.md)
 - **Date:** 2026-07-14
 - **Deciders:** Rafael Palomar
 - **Diagrams:** [`Docs/architecture/territories-class-hierarchy.md`](https://github.com/ALive-research/Slicer-Liver/blob/preview/Docs/architecture/territories-class-hierarchy.md) (extended during implementation with the annotation carrier)
