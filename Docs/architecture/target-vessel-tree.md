@@ -1,7 +1,7 @@
 # Target: the vessel tree and its module
 
-How the vessel tools of [ADR-0048](../adr/0048-vessel-tools-own-module.md) fit
-together: the three layers, where the vessels come from, and who reads them.
+How the vessel tools of [ADR-0048](../adr/0048-vessel-tools-own-module.md) and
+[ADR-0049](../adr/0049-vessels-confirmed-before-use.md) fit together: the three layers, where the vessels come from, and who reads them.
 Nothing of this is built yet.
 
 ```mermaid
@@ -22,7 +22,9 @@ flowchart TB
         DISP["vtkMRMLVesselTreeDisplayNode"]
         STORE["vtkMRMLVesselTreeStorageNode<br/>.vtree.vtp"]
         MASK["Source mask<br/>never edited"]
+        HAND["Layer of hand changes<br/>added, erased"]
         CANON["Canonical segmentation<br/>(ADR-0024)"]
+        CHECK{"Row Completed,<br/>tree and segment agree?"}
     end
 
     subgraph OUT["Who reads the vessels"]
@@ -46,9 +48,13 @@ flowchart TB
     TREE --> WORK
     WORK == "export, on request" ==> CANON
     CANON --> TABLE
-    TREE --> TERR
-    TREE --> DIST
-    MASK -- "with edits applied" --> DIST
+    CANON -- "painted by hand" --> HAND
+    HAND -. "take into the tree" .-> UI
+    HAND --> WORK
+    TREE --> CHECK
+    CANON --> CHECK
+    CHECK -- "yes" --> TERR
+    CHECK -- "yes" --> DIST
 
     classDef master fill:#ffe9a8,stroke:#a06000,stroke-width:3px
     class TREE master
@@ -65,9 +71,33 @@ flowchart TB
 - **Dashed arrow:** short-lived, never saved.
 - **Line without an arrow:** belongs to the same node.
 
-The resection distances read two things on purpose, and the nearer one counts
-(ADR-0048, Decision 8).  Without a tree, the three readers on the right use the
-canonical segmentation as they do today.
+Territories read the tree.  The resection distances read the tree and the
+confirmed segment on purpose, and the nearer one counts (ADR-0048, Decision 8).
+Without a tree, the three readers on the right use the canonical segmentation as
+they do today.
+
+## When later stages may use the vessels
+
+Each vessel type, portal and hepatic, is in one of these states (ADR-0049).
+Stages 3 and 4 use the vessels only in the state `Completed`.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Agree: They agree, not confirmed
+    Differ: Tree and segment differ
+    Done: Completed
+
+    [*] --> Agree: make the tree
+    Agree --> Differ: edit the tree, or change the segment
+    Differ --> Agree: write into the segment, or take into the tree
+    Agree --> Done: the user sets Completed
+    Done --> Differ: edit the tree, or change the segment
+```
+
+A distance map keeps a record of the vessels, liver and tumours it was made
+from.  If that no longer matches the scene, the map is out of date and not
+shown.
 
 ## One edit, from click to scene
 
