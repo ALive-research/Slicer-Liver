@@ -74,7 +74,7 @@ from typing import Any
 
 import vtk
 
-from .DistanceMapLayout import has_outdated_layout
+from .DistanceMapLayout import distance_map_state, has_outdated_layout
 
 
 # --------------------------------------------------------------------------- #
@@ -163,6 +163,8 @@ class BezierPlanningRepresentation:
         self._surface_normals: Any | None = None
         self._surface_polydata: Any | None = None
         self._surface_mapper: Any | None = None
+        # State of the map that the mapper uploaded last.
+        self._distance_map_state: tuple | None = None
         self._surface_actor: Any | None = None
 
         # Last-written colour / opacity — exposed as a stub-friendly
@@ -301,6 +303,7 @@ class BezierPlanningRepresentation:
         self._surface_normals = None
         self._surface_polydata = None
         self._surface_mapper = None
+        self._distance_map_state = None
         self._surface_actor = None
         self._resection_plan_node = None
         self._locator_node = None
@@ -668,6 +671,12 @@ class BezierPlanningRepresentation:
             return
 
         mapper.SetDistanceMapImageData(image)
+        state = distance_map_state(volume)
+        if state != self._distance_map_state:
+            # The mapper uploads the texture only when it is modified itself,
+            # and it does not notice new values in the same image.
+            self._distance_map_state = state
+            mapper.Modified()
 
         # RAS->IJK straight off the volume; the mapper transposes internally.
         ras_to_ijk = vtk.vtkMatrix4x4()
