@@ -846,6 +846,7 @@ slicer_add_python_test(
   SCRIPT distancemap_double_render_test.py
   SLICER_ARGS
     ${SLICERLIVER_LAYERDM_SLICER_ARGS}
+    --additional-module-paths ${SLICERLIVER_LOADABLE_MODULE_PATH}
 )
 set_tests_properties(py_distancemap_double_render_test PROPERTIES
   LABELS "visual-regression;LiverResections;distance-map;characterisation"

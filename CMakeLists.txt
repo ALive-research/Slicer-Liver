@@ -171,6 +171,18 @@ if(NOT SLICERLIVER_LAYERDM_IS_CORE)
 endif()
 
 #-----------------------------------------------------------------------------
+# Where the launched Python tests find this build's loadable modules.
+#
+# Visual Studio puts libraries into a subfolder per configuration.  Slicer adds
+# that subfolder to its own module paths but not to the ones given with
+# ``--additional-module-paths``, and then LiverResections is not found.
+#
+set(SLICERLIVER_LOADABLE_MODULE_PATH "${CMAKE_BINARY_DIR}/${Slicer_QTLOADABLEMODULES_LIB_DIR}")
+if(CMAKE_CONFIGURATION_TYPES)
+  string(APPEND SLICERLIVER_LOADABLE_MODULE_PATH "/$<CONFIG>")
+endif()
+
+#-----------------------------------------------------------------------------
 # Standalone wrapped Subject-Hierarchy folder utility kit
 # (ADR-0023 §"Subject Hierarchy management convention").  Added before
 # the consuming modules so its target exists when their Logic kits link

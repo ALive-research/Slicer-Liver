@@ -169,7 +169,7 @@ endif()
 # source is why the launched widget tests silently skipped.
 set(_liver_additional_module_paths
   "${CMAKE_BINARY_DIR}/${Slicer_QTSCRIPTEDMODULES_LIB_DIR}"
-  "${CMAKE_BINARY_DIR}/${Slicer_QTLOADABLEMODULES_LIB_DIR}"
+  "${SLICERLIVER_LOADABLE_MODULE_PATH}"
   # SlicerLayerDisplayableManager dependency: ``LiverResectionsLib``
   # hard-imports ``LayerDMLib`` (ADR-0013 §5, SlicerLayerDM as a hard
   # EXTENSION_DEPENDS), so the LayerDM modules must be registered with the
