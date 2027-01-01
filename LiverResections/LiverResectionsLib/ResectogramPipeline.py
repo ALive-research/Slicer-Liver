@@ -83,6 +83,13 @@ from typing import Any
 
 from LayerDMLib import vtkMRMLLayerDMScriptedPipeline as _PipelineBase
 
+try:
+    from .Representations.DistanceMapLayout import distance_map_state
+except ImportError:  # staged without the package
+    from Representations.DistanceMapLayout import (  # type: ignore[no-redef]
+        distance_map_state,
+    )
+
 
 class ResectogramPipeline(_PipelineBase):
     """Composite Pipeline for the resectogram concept.
@@ -134,6 +141,8 @@ class ResectogramPipeline(_PipelineBase):
         # the scene MTime so a bare surface (no owning plan) does not re-scan on
         # every render.
         self._resection_node: Any | None = None
+        # The plan's distance-map volume, see ``_watch_distance_map``.
+        self._distance_map_volume: Any | None = None
         self._last_resection_scan_mtime: int | None = None
 
         # The carrier's sibling ``vtkMRMLParametricSurfaceDisplayNode`` -- the
@@ -176,9 +185,10 @@ class ResectogramPipeline(_PipelineBase):
         is a no-op observationally — the memoised key short-circuits the work
         (`ADR-0013`_ §3).
 
-        The key is ``(control-point geometry digest, band-state digest)`` --
-        both VALUE digests.  It deliberately does NOT fold in ``GetMTime`` of
-        any node:
+        The key is ``(control-point geometry digest, band-state digest,
+        display-state digest, distance-map state)`` -- all VALUE digests.  It
+        deliberately does NOT fold in ``GetMTime`` of any node (the distance-map
+        state uses that of the map's image, which renders leave alone):
         a maximize binds the resectogram view node to two live qMRMLThreeDViews
         whose renders re-``Modified()`` the surface AND the resectogram display
         node every frame, advancing those MTimes WITHOUT any geometry change.
@@ -248,6 +258,7 @@ class ResectogramPipeline(_PipelineBase):
                 self._resection_node, self._surface_display_node
             ),
             _safe_get_display_state_digest(self._display_node),
+            self._watch_distance_map(),
         )
         if key == self._last_update_key:
             return  # idempotent short-circuit
@@ -763,6 +774,21 @@ class ResectogramPipeline(_PipelineBase):
         if self._data_node is not None:
             self._attach_observer(self._data_node)
 
+    def _watch_distance_map(self) -> tuple | None:
+        """Observe the plan's distance-map volume; return the state of its map.
+
+        Stage 2 computes a new map into the same volume node, which leaves the
+        plan unmodified.
+        """
+        getter = getattr(self._resection_node, "GetDistanceMapVolumeNode", None)
+        volume = getter() if getter is not None else None
+        if volume is not self._distance_map_volume:
+            self._detach_observer(self._distance_map_volume)
+            self._distance_map_volume = volume
+        if volume is not None and volume not in self._observed_node_refs:
+            self._attach_observer(volume)
+        return distance_map_state(volume)
+
     def _attach_observer(self, node: Any) -> None:
         """Observe the node's modification events, routed to ``UpdatePipeline()``.
 
@@ -782,7 +808,11 @@ class ResectogramPipeline(_PipelineBase):
 
         tags = self._observer_tags.setdefault(id(node), [])
         tags.append(node.AddObserver("ModifiedEvent", self._on_node_modified))
-        for event_name in ("PointModifiedEvent", "PointPositionDefinedEvent"):
+        for event_name in (
+            "PointModifiedEvent",
+            "PointPositionDefinedEvent",
+            "ImageDataModifiedEvent",  # a distance-map volume
+        ):
             event = getattr(node, event_name, None)
             if event is not None:
                 tags.append(node.AddObserver(event, self._on_node_modified))

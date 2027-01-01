@@ -120,6 +120,13 @@ import vtk
 
 from LayerDMLib import vtkMRMLLayerDMScriptedPipeline as _PipelineBase
 
+try:
+    from .Representations.DistanceMapLayout import distance_map_state
+except ImportError:  # staged without the package
+    from Representations.DistanceMapLayout import (  # type: ignore[no-redef]
+        distance_map_state,
+    )
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -207,6 +214,8 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         self._data_node: Any | None = None
         self._display_node: Any | None = None
         self._resection_node: Any | None = None
+        # The plan's distance-map volume, see ``_watch_distance_map``.
+        self._distance_map_volume: Any | None = None
 
         # Scene ``MTime`` the last plan reverse-resolution scan ran against
         # (ADR-0031).  The scan (``GetNodesByClass``) is gated on this so a
@@ -478,6 +487,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
 
         key = (
             state, init_mode, data_mtime, display_mtime, resection_mtime, locator_mtime,
+            self._watch_distance_map(),
         )
         if key == self._last_update_key:
             return  # idempotent short-circuit
@@ -1360,6 +1370,21 @@ class LiverBezierSurfacePipeline(_PipelineBase):
                 return REPRESENTATION_DISTANCE_SPHEROID_INIT
         return None
 
+    def _watch_distance_map(self) -> tuple | None:
+        """Observe the plan's distance-map volume; return the state of its map.
+
+        Stage 2 computes a new map into the same volume node, which leaves the
+        plan unmodified.
+        """
+        getter = getattr(self._resection_node, "GetDistanceMapVolumeNode", None)
+        volume = getter() if getter is not None else None
+        if volume is not self._distance_map_volume:
+            self._detach_observer(self._distance_map_volume)
+            self._distance_map_volume = volume
+        if volume is not None and volume not in self._observed_node_refs:
+            self._attach_observer(volume)
+        return distance_map_state(volume)
+
     def _attach_observer(self, node: Any) -> None:
         """Add a ``vtkCommand::ModifiedEvent`` observer to ``node``.
 
@@ -1372,6 +1397,11 @@ class LiverBezierSurfacePipeline(_PipelineBase):
 
         tag = node.AddObserver("ModifiedEvent", self._on_node_modified)
         self._observer_tags.setdefault(id(node), []).append(tag)
+        image_event = getattr(node, "ImageDataModifiedEvent", None)
+        if image_event is not None:  # a distance-map volume
+            self._observer_tags[id(node)].append(
+                node.AddObserver(image_event, self._on_node_modified)
+            )
         if node not in self._observed_node_refs:
             self._observed_node_refs.append(node)
 
@@ -1434,6 +1464,7 @@ class LiverBezierSurfacePipeline(_PipelineBase):
                 # feedback-loop guard as every other component.
                 _safe_get_plan_margins(self._resection_node),
                 _safe_get_band_style(self._display_node),
+                distance_map_state(self._distance_map_volume),
             )
             if render_key == self._last_render_key:
                 return

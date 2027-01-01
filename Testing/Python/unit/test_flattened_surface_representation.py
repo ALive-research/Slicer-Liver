@@ -581,6 +581,9 @@ class _FakeImage3D:
     def __init__(self, components=4) -> None:
         self._components = components
 
+    def GetMTime(self):  # noqa: N802 - VTK verb
+        return 1
+
     def GetDimensions(self):  # noqa: N802 - VTK verb
         return (8, 8, 8)
 

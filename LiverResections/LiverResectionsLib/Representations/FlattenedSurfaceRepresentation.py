@@ -93,7 +93,7 @@ from typing import Any
 
 import vtk
 
-from .DistanceMapLayout import has_outdated_layout
+from .DistanceMapLayout import distance_map_state, has_outdated_layout
 
 
 # --------------------------------------------------------------------------- #
@@ -193,15 +193,17 @@ class FlattenedSurfaceRepresentation:
         self._blur_pass: Any | None = None
         self._blur_attached: bool = False
 
-        # The distance-map volume node the bound texture was built from.
-        # ``None`` until the first ``update()`` with a distance map binds
-        # one; used purely as the idempotency key so the texture is rebuilt
-        # only when the volume changes.  The texture OBJECT itself is owned
+        # The distance-map volume node the bound texture was built from, and
+        # the state of its map at that time.  ``None`` until the first
+        # ``update()`` with a distance map binds one; used purely as the
+        # idempotency key so the texture is rebuilt only when the volume or
+        # the map in it changes.  The texture OBJECT itself is owned
         # SOLELY by the 2D mapper's ``vtkSmartPointer`` (C++) — this
         # Representation deliberately keeps NO Python reference to it, so it
         # dies with the mapper at view teardown rather than outliving the
         # C++ pipeline on the Python heap (a vtkDebugLeaks trip).
         self._distance_map_volume: Any | None = None
+        self._distance_map_state: tuple | None = None
 
         # The effective texture component count derived at bind time (the
         # display node's ``TextureNumComps`` when set, else the image's own
@@ -391,6 +393,7 @@ class FlattenedSurfaceRepresentation:
         self._disarm_texture_retry()
         self._render_requester = None
         self._distance_map_volume = None
+        self._distance_map_state = None
         self._effective_texture_num_comps = 0
         self._locator_node = None
         self._surface_display_node = None
@@ -857,7 +860,12 @@ class FlattenedSurfaceRepresentation:
         )
         if has_outdated_layout(volume):
             volume = None
-        if volume is self._distance_map_volume and already_bound:
+        state = distance_map_state(volume)
+        if (
+            volume is self._distance_map_volume
+            and state == self._distance_map_state
+            and already_bound
+        ):
             return  # unchanged + already bound — idempotent (ADR-0013 §3)
 
         image_data = volume.GetImageData() if volume is not None else None
@@ -892,7 +900,12 @@ class FlattenedSurfaceRepresentation:
         set_image = getattr(mapper, "SetDistanceMapImageData", None)
         if set_image is not None:
             set_image(image_data)
+            if state != self._distance_map_state:
+                # The mapper uploads the texture only when it is modified
+                # itself, and does not notice new values in the same image.
+                mapper.Modified()
             self._distance_map_volume = volume
+            self._distance_map_state = state
             self._effective_texture_num_comps = int(num_comps)
             set_comps = getattr(mapper, "SetTextureNumComps", None)
             if set_comps is not None:
@@ -918,6 +931,7 @@ class FlattenedSurfaceRepresentation:
         # local reference: the mapper is now its sole owner (no Python
         # attribute survives to outlive the C++ teardown).
         self._distance_map_volume = volume
+        self._distance_map_state = state
         bind(texture)
         # Record the effective count so ``_apply_display_node`` (which runs
         # first on every later update, off the display's unset-0 default)
