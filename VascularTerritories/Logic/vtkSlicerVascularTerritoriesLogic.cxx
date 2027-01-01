@@ -351,10 +351,11 @@ std::string vtkSlicerVascularTerritoriesLogic::GetLiverSegmentId(vtkMRMLSegmenta
 
 namespace
 {
-// ADR-0037 slice 5 (Q1): the vascular TYPE-code allowlist.  Real liver data
-// tags vessels under category SCT^85756007 (Tissue) with the generic Vein /
-// Artery TYPE codes, so the match set is the two generic codes rather than the
-// per-vessel portal/hepatic codes.  Substring match on scheme+code in the
+// ADR-0037 slice 5 (Q1): the vascular TYPE-code allowlist.  Imported data
+// often tags vessels with the generic Vein / Artery TYPE codes, while Stage 2
+// tags them with the portal and hepatic vein codes, so both kinds are listed.
+// Keep in step with VASCULAR_TYPE_TOKENS in VesselHighlightWiring.py.
+// Substring match on scheme+code in the
 // segment's TerminologyEntry tag, tolerant of the meaning string (identical to
 // GetLiverSegmentId, ADR-0011).  Kept as ONE named constant so the terminology
 // dispatch has a single site.
@@ -363,6 +364,8 @@ const std::vector<std::string>& VascularTypeTokens()
   static const std::vector<std::string> tokens = {
     "SCT^29092000", // Vein
     "SCT^51114001", // Artery
+    "SCT^32764006", // Portal vein (Stage 2)
+    "SCT^8993003",  // Hepatic vein (Stage 2)
   };
   return tokens;
 }
@@ -395,7 +398,7 @@ std::vector<std::string> vtkSlicerVascularTerritoriesLogic::GetVascularSegmentId
   {
     return vascularSegmentIds;
   }
-  // Keep segments whose TerminologyEntry TYPE code is vascular (Vein / Artery),
+  // Keep segments whose TerminologyEntry TYPE code is vascular (see VascularTypeTokens),
   // dropping the liver + tumour segments -- the inverse of GetLiverSegmentId,
   // reusing the same SCT-substring idiom (ADR-0011).
   std::vector<std::string> segmentIds;

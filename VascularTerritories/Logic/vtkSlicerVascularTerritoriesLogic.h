@@ -125,7 +125,8 @@ public:
   std::string GetLiverSegmentId(vtkMRMLSegmentationNode* segmentationNode);
 
   /// Return the segment ids of ``segmentationNode`` whose ``TerminologyEntry``
-  /// TYPE code is vascular (Vein ``SCT^29092000`` / Artery ``SCT^51114001`` —
+  /// TYPE code is vascular (Vein ``SCT^29092000``, Artery ``SCT^51114001``, and
+  /// Stage 2's Portal vein ``SCT^32764006`` and Hepatic vein ``SCT^8993003`` —
   /// the documented allowlist), EXCLUDING the liver (``SCT^10200004``) and
   /// tumour (``SCT^19227008``) segments.  Mirrors the ``GetLiverSegmentId``
   /// SCT-substring idiom (ADR-0011); narrows the centerline surface candidates

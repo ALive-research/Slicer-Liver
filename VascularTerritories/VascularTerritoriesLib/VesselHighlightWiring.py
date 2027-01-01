@@ -24,9 +24,14 @@ import vtk
 
 # Vascular segment SCT *type* codes -- mirror ``vtkSlicerVascularTerritoriesLogic``
 # ``VascularTypeTokens`` so the Python pick surface and the C++ extraction surface
-# agree on what a "vessel" is: Vein / Artery, the broad concepts the real data
-# uses (category Tissue) rather than portal/hepatic-specific codes (ADR-0011).
-VASCULAR_TYPE_TOKENS = ("SCT^29092000", "SCT^51114001")
+# agree on what a "vessel" is: the generic codes that imported data often uses,
+# and the portal and hepatic vein codes that Stage 2 writes (ADR-0011).
+VASCULAR_TYPE_TOKENS = (
+    "SCT^29092000",  # Vein
+    "SCT^51114001",  # Artery
+    "SCT^32764006",  # Portal vein (Stage 2)
+    "SCT^8993003",  # Hepatic vein (Stage 2)
+)
 
 
 def _segment_is_vascular(segment: Any) -> bool:
