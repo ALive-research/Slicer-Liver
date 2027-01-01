@@ -139,12 +139,19 @@ def test_import_computes_tagged_distance_map():
     dmap = maps[0]
     assert dmap.GetAttribute("Computed") == "True"
     assert dmap.GetImageData() is not None, "distance map must carry image data"
-    assert dmap.GetImageData().GetNumberOfScalarComponents() == 1, (
-        "only the PRESENT (non-empty) liver channel may compose -- the "
-        "pre-seeded empty checklist segments (ADR-0034 §Amendments) must "
-        "not become distance-map channels; the components stay dense over "
-        "the present channels (the v1 contract the resection shader reads)."
+    from LiverSegmentationLib.distance_maps import ABSENT_DISTANCE
+
+    channels = slicer.util.arrayFromVolume(dmap)
+    assert channels.shape[-1] == 4, (
+        "the map has four channels at fixed places, also when structures "
+        "are missing."
     )
+    assert channels[..., 1].min() < 0.0, "the liver is channel 1"
+    for channel in (0, 2, 3):
+        assert (channels[..., channel] == ABSENT_DISTANCE).all(), (
+            "the pre-seeded empty checklist segments (ADR-0034 §Amendments) "
+            f"count as missing; channel {channel} holds distances."
+        )
 
 
 def test_reimport_reuses_the_distance_map_node():

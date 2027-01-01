@@ -316,7 +316,7 @@ def test_planning_distance_map_threaded_from_plan_to_mapper():
     # Non-identity geometry so the RAS/IJK matrix is observably non-identity.
     image = vtk.vtkImageData()
     image.SetDimensions(4, 4, 4)
-    image.AllocateScalars(vtk.VTK_FLOAT, 1)
+    image.AllocateScalars(vtk.VTK_FLOAT, 4)
     volume.SetAndObserveImageData(image)
     volume.SetSpacing(2.0, 2.0, 2.0)
 
@@ -344,6 +344,18 @@ def test_planning_distance_map_threaded_from_plan_to_mapper():
         "the RAS/IJK matrix must be computed from the distance-map volume "
         "geometry (non-identity for a spacing-2 volume), not left at identity."
     )
+
+    # A map saved by an earlier version has fewer channels, and nothing tells
+    # which ones: it must not be drawn.
+    outdated = vtk.vtkImageData()
+    outdated.SetDimensions(4, 4, 4)
+    outdated.AllocateScalars(vtk.VTK_FLOAT, 3)
+    volume.SetAndObserveImageData(outdated)
+    rep.update(display, data)
+    assert mapper.GetDistanceMapImageData() is None
+    volume.SetAndObserveImageData(image)
+    rep.update(display, data)
+    assert mapper.GetDistanceMapImageData() is not None
 
     # Clear the distance map -> mapper returns to the no-distance-map fallback.
     plan.SetAndObserveDistanceMapVolumeNode(None)

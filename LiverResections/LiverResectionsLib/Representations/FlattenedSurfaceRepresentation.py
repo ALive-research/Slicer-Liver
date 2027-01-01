@@ -93,6 +93,8 @@ from typing import Any
 
 import vtk
 
+from .DistanceMapLayout import has_outdated_layout
+
 
 # --------------------------------------------------------------------------- #
 # Overlay-renderer layer for the resectogram (matches the v1 monolith's
@@ -853,6 +855,8 @@ class FlattenedSurfaceRepresentation:
             if self._resection_plan_node is not None
             else None
         )
+        if has_outdated_layout(volume):
+            volume = None
         if volume is self._distance_map_volume and already_bound:
             return  # unchanged + already bound — idempotent (ADR-0013 §3)
 

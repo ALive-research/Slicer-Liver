@@ -260,12 +260,12 @@ def test_compute_distance_maps_signed_distance_values(
         downSamplingRate=1,
     )
 
-    # Single tumor channel -> one-component vector volume; pull as
-    # (k, j, i[, comp]) numpy and squeeze the trailing component axis.
-    dist = slicer.util.arrayFromVolume(output)
-    dist = np.asarray(dist, dtype=np.float64)
-    if dist.ndim == 4:
-        dist = dist[..., 0]
+    # Four channels at fixed places, as (k, j, i, channel): the tumour is
+    # channel 0, and the three missing structures are marked as absent.
+    dist = np.asarray(slicer.util.arrayFromVolume(output), dtype=np.float64)
+    assert dist.shape[-1] == 4
+    assert (dist[..., 1:] == distance_maps_module.ABSENT_DISTANCE).all()
+    dist = dist[..., 0]
 
     def sample(ijk):
         return dist[ijk[2], ijk[1], ijk[0]]

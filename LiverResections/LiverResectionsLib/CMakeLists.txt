@@ -40,6 +40,7 @@ set(LiverResectionsLib_PYTHON_SCRIPTS
   Representations/__init__.py
   Representations/BezierPlanningRepresentation.py
   Representations/ConfirmedRepresentation.py
+  Representations/DistanceMapLayout.py
   Representations/DistanceSpheroidInitRepresentation.py
   Representations/SlicingPlaneInitRepresentation.py
   Representations/FlattenedSurfaceRepresentation.py

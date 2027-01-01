@@ -68,6 +68,7 @@ import qt  # type: ignore[import-not-found]
 import slicer  # type: ignore[import-not-found]
 import vtk  # type: ignore[import-not-found]
 
+from .Representations.DistanceMapLayout import has_outdated_layout
 from .ResectogramViewManager import (
     RESECTOGRAM_VIEW_SINGLETON_TAG,
     ResectogramViewManager,
@@ -171,6 +172,10 @@ class ResectionPlanningWidget(qt.QWidget):
         self._refreshValid = False
         self._refreshedSurface = None
         self._refreshedHasDistanceMap = False
+        self._refreshedOutdatedMap = None
+        # A map with an outdated layout is watched, because Stage 2 computes
+        # the new one into the same node and the plan does not notice.
+        self._outdatedMapObservation = None
         # vtkMRMLScene the combo box + embed bind to.
         self._mrmlScene = None
         # The qvtk observer connections, tracked for symmetric removal.
@@ -583,6 +588,30 @@ class ResectionPlanningWidget(qt.QWidget):
                 plan.SetAndObserveDistanceMapVolumeNode(candidate)
                 return
 
+    def _watchOutdatedMap(self, volume):
+        """Observe ``volume`` until its map is computed again (``None`` stops)."""
+        if self._outdatedMapObservation is not None:
+            watched, tag = self._outdatedMapObservation
+            if watched is volume:
+                return
+            watched.RemoveObserver(tag)
+            self._outdatedMapObservation = None
+        if volume is not None:
+            tag = volume.AddObserver(
+                vtk.vtkCommand.ModifiedEvent, self._onOutdatedMapModified
+            )
+            self._outdatedMapObservation = (volume, tag)
+
+    def _onOutdatedMapModified(self, caller, event):
+        if not has_outdated_layout(caller):
+            # Later, because the event comes before the geometry is complete.
+            qt.QTimer.singleShot(0, self._onOutdatedMapReplaced)
+
+    def _onOutdatedMapReplaced(self):
+        if self._outdatedMapObservation is not None:
+            # Refreshes this widget, and the views that draw the plan.
+            self._activeResectionNode.Modified()
+
     def refreshResectogramDrawer(self):  # noqa: N802 - Slicer/Qt verb convention
         # Re-resolve the locator the click-to-reslice consumer observes BEFORE
         # the distance-map guards below (a locator minted after the widget --
@@ -614,8 +643,11 @@ class ResectionPlanningWidget(qt.QWidget):
         # map that appears later attaches on the next refresh.
         if hasPlan and plan.GetDistanceMapVolumeNode() is None:
             self._attachExistingDistanceMap(plan)
+        distanceMap = plan.GetDistanceMapVolumeNode() if hasPlan else None
+        outdatedMap = distanceMap if has_outdated_layout(distanceMap) else None
+        self._watchOutdatedMap(outdatedMap)
         hasDistanceMap = bool(
-            hasPlan and carrier is not None and plan.GetDistanceMapVolumeNode() is not None
+            carrier is not None and distanceMap is not None and outdatedMap is None
         )
         scene = self._mrmlScene
 
@@ -637,12 +669,14 @@ class ResectionPlanningWidget(qt.QWidget):
             and self._refreshValid
             and plan is self._refreshedSurface
             and hasDistanceMap == self._refreshedHasDistanceMap
+            and outdatedMap is self._refreshedOutdatedMap
         ):
             return
         if scene is not None:
             self._refreshValid = True
             self._refreshedSurface = plan
             self._refreshedHasDistanceMap = hasDistanceMap
+            self._refreshedOutdatedMap = outdatedMap
 
         if not hasDistanceMap or scene is None:
             # ADR-0009 §"explainable state": show a hint INSTEAD of an edge-on /
@@ -653,11 +687,17 @@ class ResectionPlanningWidget(qt.QWidget):
             if self._resectogramWidget is not None:
                 self._resectogramWidget.hide()
             self.observeSurfaceForRender(None)
-            self._hintLabel.text = (
-                "Select a resection with a computed distance map."
-                if not hasPlan
-                else "Compute the distance map for this resection first."
-            )
+            if not hasPlan:
+                hint = "Select a resection with a computed distance map."
+            elif outdatedMap is not None:
+                hint = (
+                    "This distance map comes from an earlier version and cannot "
+                    "be used.  Import or run a segmentation in Anatomy (Stage 2) "
+                    "to compute it again."
+                )
+            else:
+                hint = "Compute the distance map for this resection first."
+            self._hintLabel.text = hint
             self._hintLabel.show()
             return
 
@@ -1092,6 +1132,7 @@ class ResectionPlanningWidget(qt.QWidget):
             self._activeResectionNode.RemoveObserver(self._activeNodeObservationTag)
         self._activeNodeObservationTag = None
         self.observeSurfaceForRender(None)  # symmetric removal of the render observer
+        self._watchOutdatedMap(None)
 
         # Event filters: the enlarge viewport (owned by the layout manager, which
         # long outlives this widget) and the embedded view.

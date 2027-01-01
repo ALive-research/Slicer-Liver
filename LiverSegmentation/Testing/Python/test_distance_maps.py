@@ -56,15 +56,35 @@ def test_signed_distance_is_negative_inside_positive_outside():
     assert arr[0, 0, 0] > 0.0, "voxel outside the label must have positive distance"
 
 
-def test_compose_yields_one_component_per_present_channel():
-    """Only the present (non-None) channels compose, in order."""
+@pytest.mark.parametrize("downsampling_rate", [1, 2])
+@pytest.mark.parametrize(
+    "present", [(0, 1, 2, 3), (0, 1, 3), (1, 2, 3), (0, 2), (1,)]
+)
+def test_every_channel_keeps_its_place(present, downsampling_rate):
+    """A missing channel is filled; it does not move the later ones forward."""
     np, sitk, distance_maps = _deps_or_skip()
 
-    a = _cube_labelmap(np, sitk)
-    b = _cube_labelmap(np, sitk)
-    composed = distance_maps.compose_distance_map([a, None, b, None])
-    assert composed is not None
-    assert composed.GetNumberOfComponentsPerPixel() == 2
+    # A different size per channel, so that a swapped channel is noticed.
+    labels = [_cube_labelmap(np, sitk, half=3 + channel) for channel in range(4)]
+    composed = distance_maps.compose_distance_map(
+        [labels[c] if c in present else None for c in range(4)], downsampling_rate
+    )
+
+    assert composed.GetNumberOfComponentsPerPixel() == 4
+    for channel in range(4):
+        found = sitk.GetArrayFromImage(
+            sitk.VectorIndexSelectionCast(composed, channel)
+        )
+        if channel in present:
+            alone = distance_maps.compose_distance_map(
+                [labels[channel]], downsampling_rate
+            )
+            expected = sitk.GetArrayFromImage(
+                sitk.VectorIndexSelectionCast(alone, 0)
+            )
+            assert np.array_equal(found, expected)
+        else:
+            assert (found == distance_maps.ABSENT_DISTANCE).all()
 
 
 def test_compose_returns_none_when_no_channels_present():

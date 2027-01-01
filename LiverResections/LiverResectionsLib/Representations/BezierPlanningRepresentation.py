@@ -74,6 +74,8 @@ from typing import Any
 
 import vtk
 
+from .DistanceMapLayout import has_outdated_layout
+
 
 # --------------------------------------------------------------------------- #
 # Default colour / opacity values — carried forward from the v1
@@ -654,6 +656,8 @@ class BezierPlanningRepresentation:
             if getter is not None:
                 volume = getter()
 
+        if has_outdated_layout(volume):
+            volume = None
         image = volume.GetImageData() if volume is not None else None
         if image is None:
             # No distance map: drop the texture source and reset the

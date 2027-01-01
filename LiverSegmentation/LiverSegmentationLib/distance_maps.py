@@ -18,9 +18,9 @@ Two layers:
   composes the channels onto an output vector volume node.  Triggered on the
   Stage-2 accept transition (ADR-0023 §Stage 2; phase contracts #440).
 
-Channel order matches v1: ``[tumour, parenchyma, hepatic, portal]``; absent
-channels are skipped (so component indices are dense over the present channels).
-Parenchyma (the liver) is the required channel -- the resection needs it.
+The map always has the four channels ``[tumour, parenchyma, hepatic, portal]``.
+The shaders read them at these fixed places, so a missing structure keeps its
+place and is filled with :data:`ABSENT_DISTANCE`.
 """
 
 from __future__ import annotations
@@ -36,6 +36,11 @@ CHANNEL_SCT_CODES = {
     "portal": "32764006",      # Portal vein (SCT)
 }
 CHANNEL_ORDER = ("tumor", "parenchyma", "hepatic", "portal")
+
+# Value (mm) of every voxel in the channel of a missing structure.  Farther
+# away than any margin or contour reaches, so nothing is drawn for it.  The
+# two resection mappers take a liver distance above 1.0e5 as "no liver".
+ABSENT_DISTANCE = 1.0e6
 
 # v1 SignedMaurerDistanceMap flags (image, insideIsPositive, squaredDistance,
 # useImageSpacing) == (image, False, False, True): signed (inside < 0), true
@@ -65,26 +70,27 @@ def compose_distance_map(channel_images: list, downsampling_rate: float = 1) -> 
     """Compose per-channel signed distance maps into one multi-component image.
 
     ``channel_images`` is an ordered list aligned to :data:`CHANNEL_ORDER`;
-    ``None`` entries (absent channels) are skipped.  Returns the composed
-    SimpleITK image, or ``None`` when no channel is present.  A single present
-    channel returns a one-component image (no ``Compose`` needed).
+    the result has one component per entry, in the same order.  ``None``
+    entries (missing structures) are filled with :data:`ABSENT_DISTANCE`.
+    Returns ``None`` when every entry is ``None``.
     """
     import SimpleITK as sitk
 
-    present = [img for img in channel_images if img is not None]
-    if not present:
-        return None
-
-    distances = [signed_distance_map(img) for img in present]
-
+    distances = [
+        None if img is None else signed_distance_map(img) for img in channel_images
+    ]
     if downsampling_rate and downsampling_rate != 1:
         distances = [
-            _resample(sitk, d, downsampling_rate) for d in distances
+            None if d is None else _resample(sitk, d, downsampling_rate)
+            for d in distances
         ]
 
-    if len(distances) == 1:
-        return distances[0]
-    return sitk.Compose(*distances)
+    reference = next((d for d in distances if d is not None), None)
+    if reference is None:
+        return None
+    absent = sitk.Image(reference.GetSize(), reference.GetPixelID()) + ABSENT_DISTANCE
+    absent.CopyInformation(reference)
+    return sitk.Compose([absent if d is None else d for d in distances])
 
 
 def _resample(sitk: Any, image: Any, downsampling_rate: float) -> Any:
@@ -159,8 +165,7 @@ def compute_distance_map_for_segmentation(
         # The pre-seeded checklist rows are REAL empty segments carrying the
         # SCT tag (ADR-0034 §Amendments, ``ensureExpectedStructures``): a
         # segment that exports no foreground is an absent channel, exactly
-        # like a missing segment, keeping the composed components dense over
-        # the PRESENT channels (the v1 contract the resection shader reads).
+        # like a missing segment.  Its place in the map stays.
         if image is not None and _image_has_foreground(sitk, image):
             channel_images.append(image)
         else:
