@@ -101,6 +101,40 @@ def require_qt_widget() -> None:
         )
 
 
+def require_layerdm() -> None:
+    """Skip the test, or at module level the whole file, without LayerDM.
+
+    ``pytest.importorskip("LayerDMLib")`` is not enough.  Since LayerDM is part
+    of Slicer, bare ``PythonSlicer`` finds the package, but importing it fails:
+    its classes reach the ``slicer`` namespace only in a running Slicer.  pytest
+    9.1 and later no longer skip on such an ``ImportError``.
+
+    In a running Slicer the import has to work, so there the error is raised.
+    """
+    try:
+        import LayerDMLib  # type: ignore[import-not-found]  # noqa: F401
+    except ImportError as exc:
+        running = getattr(sys.modules.get("slicer"), "app", None) is not None
+        if running and not isinstance(exc, ModuleNotFoundError):
+            raise
+        pytest.skip(
+            f"LayerDMLib not importable ({exc}); run from a launched Slicer.",
+            allow_module_level=True,
+        )
+
+
+def require_own_render_window() -> None:
+    """Skip a test that opens a ``vtkRenderWindow`` of its own on macOS.
+
+    In a running Slicer on macOS the first ``Render()`` of such a window
+    crashes, seen in every nightly build, and the rest of the suite is lost.
+    The cause is not known.  The windows of Slicer's own views are not affected.
+    """
+    slicer = sys.modules.get("slicer")
+    if sys.platform == "darwin" and getattr(slicer, "app", None) is not None:
+        pytest.skip("a bare vtkRenderWindow crashes in a running Slicer on macOS.")
+
+
 # --------------------------------------------------------------------------- #
 # Widget teardown registry (launched-harness shutdown-crash guard).
 #

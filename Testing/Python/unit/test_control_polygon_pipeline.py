@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import pytest
 
-pytest.importorskip("LayerDMLib")
+from slicer_pytest_support import require_layerdm
+
+require_layerdm()
 
 
 @pytest.fixture

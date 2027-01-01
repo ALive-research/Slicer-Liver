@@ -51,12 +51,9 @@ def _slicer_or_skip():
 
 
 def _make_pipeline_or_skip():
-    pytest.importorskip(
-        "LayerDMLib",
-        reason="ResectogramPipeline's base vtkMRMLLayerDMScriptedPipeline is "
-        "only constructible inside a Slicer process with SlicerLayerDM loaded "
-        "(the launched pytest_launched row); skipping under bare pytest.",
-    )
+    from slicer_pytest_support import require_layerdm
+
+    require_layerdm()
     try:
         from LiverResectionsLib.ResectogramPipeline import ResectogramPipeline
     except Exception as exc:  # pragma: no cover - import-environment dependent

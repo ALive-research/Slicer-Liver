@@ -4,7 +4,7 @@
 
 Per ADR-0013 §5 the Pipeline now hard-requires the upstream LayerDM
 library's ``vtkMRMLLayerDMScriptedPipeline`` base.  These tests
-therefore ``pytest.importorskip("LayerDMLib")`` at module level —
+therefore call ``require_layerdm()`` at module level —
 they execute only inside a Slicer process where the upstream
 extension has loaded.  In pure-Python pytest runs (the default
 local + pre-commit path) the whole file is skipped.
@@ -40,7 +40,9 @@ import pytest
 
 # Module-level skip — runs only inside a Slicer process with the
 # upstream LayerDM extension loaded.
-pytest.importorskip("LayerDMLib")
+from slicer_pytest_support import require_layerdm
+
+require_layerdm()
 
 # --------------------------------------------------------------------------- #
 # Repo geometry — Pipeline lives at

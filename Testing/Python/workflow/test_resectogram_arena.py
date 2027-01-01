@@ -275,6 +275,9 @@ def _software_gl_skip_reason() -> str | None:
     skip BEFORE attempting a render the software stack cannot light.  Any
     probe failure is treated as un-renderable (skip), never a crash.
     """
+    from slicer_pytest_support import require_own_render_window
+
+    require_own_render_window()
     import vtk  # type: ignore[import-not-found]
 
     render_window = None

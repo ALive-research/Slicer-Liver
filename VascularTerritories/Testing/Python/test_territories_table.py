@@ -826,7 +826,8 @@ def test_delete_by_seed_and_by_pick_share_one_carrier_path(qt_widgets):
     # Both routes must yield the SAME surviving set (points 0 and 2).
     assert carrier.GetNumberOfAnnotationPoints(TERRITORY_A) == len(pts) - 1
     assert carrier.GetNumberOfAnnotationPoints(TERRITORY_B) == len(pts) - 1
-    assert a_after == pytest.approx(b_after, abs=1e-6), (
+    # Flattened: pytest.approx does not take nested sequences.
+    assert sum(a_after, ()) == pytest.approx(sum(b_after, ()), abs=1e-6), (
         "delete-by-seed and delete-by-pick must converge on one carrier path "
         "(identical survivors) -- no divergent deletion routes."
     )
@@ -1511,8 +1512,7 @@ def test_no_endpoints_selector_and_no_persisted_fiducial(qt_widgets):
         )
 
     # (2) no fiducial persisted by the annotation/tree path.
-    fiducials = slicer.mrmlScene.GetNodesByClass("vtkMRMLMarkupsFiducialNode")
-    count = fiducials.GetNumberOfItems() if fiducials is not None else 0
+    count = slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLMarkupsFiducialNode")
     assert count == 0, (
         "the annotation/tree path must persist NO vtkMRMLMarkupsFiducialNode "
         "(ADR-0037 §Conformance [review])."

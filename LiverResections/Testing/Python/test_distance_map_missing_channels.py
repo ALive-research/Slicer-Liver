@@ -85,6 +85,9 @@ def _quad(vtk):
 
 def _render(mapper, image):
     """Draw the plane and return a function (x, y) -> colour of that point."""
+    from slicer_pytest_support import require_own_render_window
+
+    require_own_render_window()
     vtk = _require("vtk")
     from vtk.util.numpy_support import vtk_to_numpy
 

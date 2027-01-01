@@ -30,7 +30,7 @@ invariant, not "some pipeline exists"):
    one Pipeline per display-node type).
 
 CRITICAL — launched-harness-gated (issue #460).  This file
-``pytest.importorskip("LayerDMLib")`` at module level: it executes only
+``require_layerdm()`` at module level: it executes only
 inside a launched ``qSlicerApplication`` where the upstream LayerDM
 extension AND the built LiverResectionsLib module paths are on the
 process path.  In the bare pytest row (the default local + pre-commit
@@ -53,27 +53,20 @@ References
   the shared ``layerdm_threed_view`` fixture in ``Testing/Python/conftest.py``,
   which brings up a standalone ``qMRMLThreeDWidget`` hosting the upstream
   ``vtkMRMLLayerDisplayableManager`` and queries it via ``GetNodePipeline``.
-* Mirrors the ``importorskip("LayerDMLib")`` gating used by the T2
+* Mirrors the ``require_layerdm()`` gating used by the T2
   Bezier Pipeline tests under ``Testing/Python/unit/``.
 """
 
 from __future__ import annotations
 
-import pytest
 
 # Module-level skip — runs only inside a launched Slicer process with the
 # upstream LayerDM extension loaded AND LiverResectionsLib reachable.
 # The reason string is intentionally explicit so run-vs-skip is greppable
 # in the CI log (issue #460 green-but-skipping guard).
-pytest.importorskip(
-    "LayerDMLib",
-    reason=(
-        "ResectogramPipeline dispatch requires a launched qSlicerApplication "
-        "with SlicerLayerDM + LiverResectionsLib on the process path; skipped "
-        "in the bare pytest row.  Verdict is real only in the pytest_launched "
-        "CI row (issue #460)."
-    ),
-)
+from slicer_pytest_support import require_layerdm
+
+require_layerdm()
 
 
 def test_resectogram_display_node_registers():

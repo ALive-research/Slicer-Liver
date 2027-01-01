@@ -28,7 +28,7 @@ change re-introduces an MTime component into the key):
 
 The Pipeline base class is ``vtkMRMLLayerDMScriptedPipeline`` (LayerDMLib),
 constructible only inside a Slicer process with that extension loaded, so this
-``importorskip``s LayerDMLib and runs under the launched-Slicer
+calls ``require_layerdm()`` and runs under the launched-Slicer
 ``pytest_launched`` row, skipping cleanly under bare pytest (ADR-0008
 dual-harness; the #460 explicit-skip lesson).  It is GPU-free: the two
 Representations are stubbed out (``_representations_initialised = True`` with
@@ -76,12 +76,9 @@ def _make_pipeline_or_skip(data_node):
     Skips cleanly when LayerDMLib (the Pipeline base class) is not importable
     -- i.e. outside a launched Slicer with the SlicerLayerDM extension.
     """
-    pytest.importorskip(
-        "LayerDMLib",
-        reason="ResectogramPipeline's base vtkMRMLLayerDMScriptedPipeline is "
-        "only constructible inside a Slicer process with SlicerLayerDM loaded "
-        "(the launched pytest_launched row); skipping under bare pytest.",
-    )
+    from slicer_pytest_support import require_layerdm
+
+    require_layerdm()
     try:
         from LiverResectionsLib.ResectogramPipeline import ResectogramPipeline
     except Exception as exc:  # pragma: no cover - import-environment dependent

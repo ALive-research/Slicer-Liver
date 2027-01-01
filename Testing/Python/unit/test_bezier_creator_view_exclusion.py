@@ -29,7 +29,9 @@ import sys
 
 import pytest
 
-pytest.importorskip("LayerDMLib")
+from slicer_pytest_support import require_layerdm
+
+require_layerdm()
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 PY_DIR = REPO_ROOT / "LiverResections" / "LiverResectionsLib"
