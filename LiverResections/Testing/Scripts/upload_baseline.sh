@@ -101,8 +101,13 @@ if [ ! -d "${ALIVE_TESTING_DATA_INCOMING}" ]; then
   exit 1
 fi
 
-if ! command -v sha512sum >/dev/null 2>&1; then
-  echo "error: 'sha512sum' not found on PATH" >&2
+# macOS has shasum instead of sha512sum; both print "<digest>  <file>".
+if command -v sha512sum >/dev/null 2>&1; then
+  SHA512=(sha512sum)
+elif command -v shasum >/dev/null 2>&1; then
+  SHA512=(shasum -a 512)
+else
+  echo "error: neither 'sha512sum' nor 'shasum' found on PATH" >&2
   exit 1
 fi
 
@@ -174,7 +179,7 @@ declare -a digests
 declare -a srcs
 for ext in "${BUNDLE_EXTS[@]}"; do
   src="${STAGING_DIR}/${TEST_NAME}.${ext}"
-  digest="$( sha512sum "${src}" | awk '{print $1}' )"
+  digest="$( "${SHA512[@]}" "${src}" | awk '{print $1}' )"
   digests+=("${digest}")
   srcs+=("${src}")
 done
