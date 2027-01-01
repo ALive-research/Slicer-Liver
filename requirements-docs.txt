@@ -3,7 +3,8 @@
 # the cognitive overhead low for contributors moving between the
 # upstream and Slicer-Liver.
 docutils
-linkify-it-py
+# 3.0 removed LinkifyIt.pretest, which markdown-it-py calls.
+linkify-it-py<3
 lxml>=4.9.1
 myst-parser
 pygments>=2.15.1
