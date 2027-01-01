@@ -1643,16 +1643,13 @@ class VascularTerritoriesLogic(ScriptedLoadableModuleLogic):
     ordinal and issues the next one (ADR-0037 §Decision 4).
     """
     maxOrdinal = 0
-    segmentations = slicer.mrmlScene.GetNodesByClass("vtkMRMLSegmentationNode")
-    segmentations.InitTraversal()
-    node = segmentations.GetNextItemAsObject()
-    while node is not None:
+    # Not the scene's GetNodesByClass: Python never frees the collection.
+    for node in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
       stamped = node.GetAttribute("VascularTerritories.SegmentationId")
       try:
         maxOrdinal = max(maxOrdinal, int(stamped))
       except (TypeError, ValueError):
         pass
-      node = segmentations.GetNextItemAsObject()
     return maxOrdinal + 1
 
   def calculateVascularTerritoryMap(self, vascularTerritorySegmentationNode, refVolume, segmentation, centerlineModel, colormap):

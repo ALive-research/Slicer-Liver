@@ -626,15 +626,11 @@ class LiverBezierSurfacePipeline(_PipelineBase):
         scene = data_node.GetScene()
         if scene is None:
             return None
-        plans = scene.GetNodesByClass("vtkMRMLResectionPlanNode")
-        if plans is None:
-            return None
-        plans.InitTraversal()
-        item = plans.GetNextItemAsObject()
-        while item is not None:
-            if item.GetGeometryNode() is data_node:
-                return item
-            item = plans.GetNextItemAsObject()
+        # Not GetNodesByClass: Python never frees the collection it returns.
+        for index in range(scene.GetNumberOfNodesByClass("vtkMRMLResectionPlanNode")):
+            plan = scene.GetNthNodeByClass(index, "vtkMRMLResectionPlanNode")
+            if plan is not None and plan.GetGeometryNode() is data_node:
+                return plan
         return None
 
     def _run_ring_extraction(self, target_model: Any | None = None) -> None:

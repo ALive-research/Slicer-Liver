@@ -637,15 +637,10 @@ def _line_polydata():
 
 def _count_centerline_models(slicer):
     """Number of ``TerritoryCenterline`` model nodes currently in the scene."""
-    count = 0
-    nodes = slicer.mrmlScene.GetNodesByClass("vtkMRMLModelNode")
-    nodes.InitTraversal()
-    node = nodes.GetNextItemAsObject()
-    while node is not None:
-        if node.GetName() == "TerritoryCenterline":
-            count += 1
-        node = nodes.GetNextItemAsObject()
-    return count
+    return sum(
+        node.GetName() == "TerritoryCenterline"
+        for node in slicer.util.getNodesByClass("vtkMRMLModelNode")
+    )
 
 
 def test_re_extraction_replaces_the_territorys_centerline(monkeypatch):

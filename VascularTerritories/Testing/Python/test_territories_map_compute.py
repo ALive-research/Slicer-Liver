@@ -693,6 +693,22 @@ def test_two_carriers_get_distinct_ordinals():
     )
 
 
+def test_numbering_a_segmentation_does_not_keep_others_alive():
+    """Scanning the scene for used ordinals leaves no reference behind.
+
+    A leaked reference keeps every segmentation in memory after the scene closes.
+    """
+    slicer = _slicer_or_skip()
+    logic = _logic_or_skip(slicer)
+    segmentation = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode")
+    segmentation.SetAttribute("VascularTerritories.SegmentationId", "41")
+
+    before = segmentation.GetReferenceCount()
+    for _ in range(5):
+        assert logic._nextSegmentationOrdinal() == 42
+    assert segmentation.GetReferenceCount() == before
+
+
 # =========================================================================== #
 # i4 — selectedVascularTerritorySegmId is GONE (launched)
 # =========================================================================== #

@@ -179,3 +179,23 @@ def test_pipeline_does_not_rescan_for_plan_every_tick():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_resolving_the_plan_does_not_keep_it_alive():
+    """Looking up the plan leaves no reference behind on it.
+
+    ``vtkMRMLScene::GetNodesByClass`` hands over a collection that Python never
+    frees, so each lookup would keep every plan alive after the scene closes.
+    """
+    slicer = _slicer_or_skip()
+    pipeline = _make_pipeline_or_skip()
+
+    data, display = _wire_surface_with_display(slicer)
+    plan = _add_or_skip(slicer, PLAN_NODE_CLASS)
+    plan.SetAndObserveGeometryNode(data)
+    pipeline.SetDisplayNode(display)
+
+    before = plan.GetReferenceCount()
+    for _ in range(5):
+        assert pipeline._resolve_resection_node() is plan
+    assert plan.GetReferenceCount() == before
