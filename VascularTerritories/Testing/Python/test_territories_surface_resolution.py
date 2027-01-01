@@ -524,6 +524,85 @@ def test_pick_surface_excludes_a_hidden_vessel():
     )
 
 
+
+# =========================================================================== #
+# T1e -- the segments Stage 2 writes are vessels for Stage 3
+# =========================================================================== #
+#
+# Stage 2 tags its vessel rows with the portal and hepatic vein codes, not with
+# the generic Vein code.  The tags are written here with Stage 2's own logic, so
+# the tests follow whatever Stage 2 writes.
+
+
+def _stage2_segmentation(slicer):
+    """Liver, portal vein, hepatic vein and tumour, tagged by Stage 2's logic."""
+    from LiverSegmentation import (
+        SCT_HEPATIC_VEIN_CODE,
+        SCT_PORTAL_VEIN_CODE,
+        LiverSegmentationLogic,
+    )
+
+    logic = LiverSegmentationLogic()
+    seg = slicer.mrmlScene.AddNewNodeByClass(SEGMENTATION_CLASS, "Stage2Segmentation")
+    seg.CreateDefaultDisplayNodes()
+    rows = (
+        ("liver", "10200004", "Liver"),
+        ("portal", SCT_PORTAL_VEIN_CODE, "Portal vein"),
+        ("hepatic", SCT_HEPATIC_VEIN_CODE, "Hepatic vein"),
+        ("tumour", "4147007", "Mass"),
+    )
+    ids = {}
+    for index, (role, code, meaning) in enumerate(rows):
+        ids[role] = _add_tagged_segment(slicer, seg, "", role, (40.0 * index, 0.0, 0.0))
+        logic.tagSegmentWithSct(seg, ids[role], code, meaning)
+    return seg, ids
+
+
+def test_vascular_resolver_finds_stage2_portal_and_hepatic():
+    """T1e: centerline extraction sees Stage 2's portal and hepatic segments."""
+    slicer = _slicer_or_skip()
+    cpp = _cpp_vascular_logic_or_skip(_logic_or_skip(slicer))
+    segmentation, ids = _stage2_segmentation(slicer)
+
+    assert set(cpp.GetVascularSegmentIds(segmentation)) == {ids["portal"], ids["hepatic"]}
+
+
+def test_pick_surface_finds_stage2_portal_and_hepatic():
+    """T1e: seeds can be placed on the same segments that extraction uses."""
+    slicer = _slicer_or_skip()
+    from VascularTerritoriesLib.VesselHighlightWiring import (
+        per_segment_vascular_surfaces,
+        vascular_surface_polydata,
+    )
+
+    segmentation, ids = _stage2_segmentation(slicer)
+
+    found = {segment_id for segment_id, _surface, _visible in per_segment_vascular_surfaces(segmentation)}
+    assert found == {ids["portal"], ids["hepatic"]}
+    surface = vascular_surface_polydata(segmentation)
+    assert surface is not None and surface.GetNumberOfPoints() > 0
+
+
+def test_empty_stage2_rows_give_no_vessel_surface():
+    """T1e: Stage 2's vessel rows that are still empty contribute nothing."""
+    slicer = _slicer_or_skip()
+    logic = _logic_or_skip(slicer)
+    from LiverSegmentation import (
+        SCT_HEPATIC_VEIN_CODE,
+        SCT_PORTAL_VEIN_CODE,
+        LiverSegmentationLogic,
+    )
+    from VascularTerritoriesLib.VesselHighlightWiring import vascular_surface_polydata
+
+    segmentation = slicer.mrmlScene.AddNewNodeByClass(SEGMENTATION_CLASS, "Stage2Empty")
+    segmentation.CreateDefaultDisplayNodes()
+    for name, code in (("Portal vein", SCT_PORTAL_VEIN_CODE), ("Hepatic vein", SCT_HEPATIC_VEIN_CODE)):
+        segment_id = segmentation.GetSegmentation().AddEmptySegment(name, name)
+        LiverSegmentationLogic().tagSegmentWithSct(segmentation, segment_id, code, name)
+
+    assert vascular_surface_polydata(segmentation) is None
+    assert logic._perSegmentClosedSurfaces(segmentation) == []
+
 # =========================================================================== #
 # T1d — per-segment closed-surface split (revised slice 5 seed->structure map)
 # =========================================================================== #
