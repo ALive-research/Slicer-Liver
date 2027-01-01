@@ -60,6 +60,12 @@ find_package(Eigen3 REQUIRED CONFIG
 # toolchains without it -- notably AppleClang.  See
 # PoissonRecon/README.md for the drop's provenance and exclusion set.
 #-----------------------------------------------------------------------------
+# PoissonRecon includes Windows.h, whose min and max macros break std::min,
+# std::max and numeric_limits.  This also covers Testing/ below.
+if(WIN32)
+  add_compile_definitions(NOMINMAX)
+endif()
+
 set(${KIT}_INCLUDE_DIRECTORIES
    ${CMAKE_CURRENT_BINARY_DIR}
    ${CMAKE_CURRENT_SOURCE_DIR}/PoissonRecon/Src

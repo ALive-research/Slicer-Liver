@@ -38,6 +38,8 @@
 
 using Real = float;
 static const unsigned int Dim = 3;
+// Not M_PI: Visual Studio does not define it.
+static const double Pi = 3.14159265358979323846;
 
 namespace
 {
@@ -129,10 +131,10 @@ int PoissonReconVendorTest(int, char*[])
   const int nPhi = 120;
   for (int i = 1; i < nTheta; i++)
   {
-    const double theta = M_PI * i / nTheta;
+    const double theta = Pi * i / nTheta;
     for (int j = 0; j < nPhi; j++)
     {
-      const double phi = 2.0 * M_PI * j / nPhi;
+      const double phi = 2.0 * Pi * j / nPhi;
       const double nx = std::sin(theta) * std::cos(phi);
       const double ny = std::sin(theta) * std::sin(phi);
       const double nz = std::cos(theta);
