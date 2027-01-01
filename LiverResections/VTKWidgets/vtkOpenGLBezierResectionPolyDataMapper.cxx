@@ -264,7 +264,10 @@ void vtkOpenGLBezierResectionPolyDataMapper::ReplaceShaderValues(std::map<vtkSha
     "vec4 dist = texture(distanceTexture, fragPositionMC.xyz);\n"
     "float lowMargin = uResectionMargin - uUncertaintyMargin;\n"
     "float highMargin = uResectionMargin + uUncertaintyMargin;\n"
-    "if(uResectionClipOut == 1 && dist[1] > 2.0){\n"
+    // The place of a missing liver is filled with 1.0e6, and the texture border
+    // is 1000, so only a missing liver lies above 1.0e5.
+    "bool liverAbsent = dist[1] > 1.0e5;\n"
+    "if(uResectionClipOut == 1 && dist[1] > 2.0 && !liverAbsent){\n"
     "  discard;\n"
     "}\n"
 

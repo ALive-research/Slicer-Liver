@@ -57,12 +57,12 @@ def _plan_or_skip(slicer):
     return plan
 
 
-def _tagged_distance_map(slicer):
+def _tagged_distance_map(slicer, channels=4):
     """A vector volume carrying the tags the auto-attach scan reads."""
     import numpy as np
 
     node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLVectorVolumeNode", "DistanceMap")
-    array = np.zeros((4, 4, 4, 3), dtype="float32")
+    array = np.zeros((4, 4, 4, channels), dtype="float32")
     slicer.util.updateVolumeFromArray(node, array)
     node.SetAttribute("DistanceMap", "True")
     node.SetAttribute("Computed", "True")
@@ -106,6 +106,41 @@ def test_an_untagged_volume_is_not_attached():
         "a half-tagged volume must be ignored -- the two attach paths have "
         "to agree or a plan's input depends on when it was created."
     )
+
+
+def test_a_map_from_an_earlier_version_is_refused_until_computed_again():
+    """Scenes saved earlier hold maps whose channels cannot be told apart."""
+    slicer = _slicer_or_skip()
+    import numpy as np
+
+    slicer.mrmlScene.Clear(0)
+    widget = _widget_or_skip(slicer)
+    volume = _tagged_distance_map(slicer, channels=3)
+    plan = _plan_or_skip(slicer)
+    widget.setActiveResectionNode(plan)
+
+    assert not widget._marginsGroup.enabled
+    assert "earlier version" in widget._hintLabel.text
+
+    # Stage 2 writes the new map into the same node.
+    slicer.util.updateVolumeFromArray(
+        volume, np.zeros((4, 4, 4, 4), dtype="float32")
+    )
+    slicer.app.processEvents()
+    assert widget._marginsGroup.enabled
+    assert "earlier version" not in widget._hintLabel.text
+
+    # Scene Clear() keeps singleton nodes, so remove the view by hand.
+    from LiverResectionsLib.ResectogramViewManager import (
+        RESECTOGRAM_VIEW_SINGLETON_TAG,
+    )
+
+    widget.cleanup()
+    view = slicer.mrmlScene.GetSingletonNode(
+        RESECTOGRAM_VIEW_SINGLETON_TAG, "vtkMRMLViewNode"
+    )
+    if view is not None:
+        slicer.mrmlScene.RemoveNode(view)
 
 
 def test_the_init_predicate_reports_init_and_tolerates_a_stateless_carrier():

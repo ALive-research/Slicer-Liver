@@ -133,6 +133,8 @@ Status: ✓ Computed 2 min ago | ⚠ Not computed — margin visualization disab
   - Safety/Risk band coloring on the surface.
   - (Stage 5's verification consumers are unaffected here.)
 - Status banner explains the disable state ("⚠ Not computed — margin visualization disabled").
+- The map has four channels at fixed places: tumor, liver, hepatic, portal. A missing structure keeps its place, filled with a distance (1.0e6 mm) that no margin or contour reaches. Nothing is drawn for it, and without a liver nothing is clipped.
+- Scenes saved by earlier versions can hold a map with fewer channels, without a record of which ones. Such a map is not used. The panel asks for a new import or run in Stage 2, which computes the map again.
 
 ## Classification overlay section
 

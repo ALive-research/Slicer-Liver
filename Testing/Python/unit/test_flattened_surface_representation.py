@@ -578,11 +578,14 @@ class _FakeRenderWindow:
 
 
 class _FakeImage3D:
+    def __init__(self, components=4) -> None:
+        self._components = components
+
     def GetDimensions(self):  # noqa: N802 - VTK verb
         return (8, 8, 8)
 
     def GetNumberOfScalarComponents(self):  # noqa: N802 - VTK verb
-        return 4
+        return self._components
 
     def GetScalarPointer(self):  # noqa: N802 - VTK verb
         return None
@@ -717,6 +720,23 @@ def test_effective_comps_survive_subsequent_updates(rep_module, monkeypatch):
         "TextureNumComps on a subsequent update -- the already-bound "
         "short-circuit never re-pushes it, so the strip goes grid-only."
     )
+
+
+def test_a_map_with_missing_channels_is_not_drawn(rep_module, monkeypatch):
+    """Maps saved by earlier versions do not tell which channels they hold."""
+    rep = _texture_build_rep(rep_module, monkeypatch)
+    mapper = _StubMapperWithTexture()
+    rep._resection_mapper_2d = mapper
+    display = _StubDisplayNode(texture_num_comps=0)
+
+    volume = _StubDistanceMapVolume(_FakeImage3D(components=3))
+    rep.SetResectionPlanNode(_StubResectionPlanNode(volume))
+    rep.update(display, _StubDataNode())
+    assert mapper.texture is None
+
+    volume._image = _FakeImage3D()  # computed again into the same node
+    rep.update(display, _StubDataNode())
+    assert mapper.texture is not None
 
 
 class _StubLocatorDisplay:

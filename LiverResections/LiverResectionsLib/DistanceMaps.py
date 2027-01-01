@@ -22,55 +22,44 @@ a plain function call here.
 import logging
 
 
+# Fills the channel of a missing structure, as Stage 2 does
+# (``LiverSegmentationLib.distance_maps.ABSENT_DISTANCE``).
+ABSENT_DISTANCE = 1.0e6
+
+
 def computeDistanceMaps(tumorNode, parenchymaNode, hepaticNode, portalNode, outputNode, downSamplingRate=1):
-    if outputNode is not None:
-        import sitkUtils
-        import SimpleITK as sitk
+    """Write the four-channel distance map to ``outputNode``.
 
-        tumorDistanceImage = None
-        parenchymaDistanceImage = None
-        hepaticDistanceImage = None
-        portalDistanceImage = None
+    The channels are always tumour, parenchyma, hepatic and portal, in this
+    order.  The channel of a node that is ``None`` holds ``ABSENT_DISTANCE``.
+    """
+    nodes = (tumorNode, parenchymaNode, hepaticNode, portalNode)
+    if outputNode is None or all(node is None for node in nodes):
+        return
 
-        # Compute tumor distance map
-        if tumorNode is not None:
-            tumorImage = sitkUtils.PullVolumeFromSlicer(tumorNode)
-            tumorDistanceImage = sitk.SignedMaurerDistanceMap(tumorImage, False, False, True)
-            logging.debug("Computing Tumor Distance Map...")
+    import sitkUtils
+    import SimpleITK as sitk
 
-        # Compute parenchyma distance map
-        if parenchymaNode is not None:
-            parenchymaImage = sitkUtils.PullVolumeFromSlicer(parenchymaNode)
-            parenchymaDistanceImage = sitk.SignedMaurerDistanceMap(parenchymaImage, False, False, True)
-            logging.debug("Computing Parenchyma Distance Map...")
+    distances = []
+    for node in nodes:
+        distance = None
+        if node is not None:
+            logging.debug("Computing distance map of %s...", node.GetName())
+            image = sitkUtils.PullVolumeFromSlicer(node)
+            distance = sitk.SignedMaurerDistanceMap(image, False, False, True)
+            if downSamplingRate != 1:
+                newSize = [round(i / downSamplingRate) for i in image.GetSize()]
+                distance = imageResample(distance, newSize, "linear")
+        distances.append(distance)
 
-        # Compute hepatic distance map
-        if hepaticNode is not None:
-            hepaticImage = sitkUtils.PullVolumeFromSlicer(hepaticNode)
-            hepaticDistanceImage = sitk.SignedMaurerDistanceMap(hepaticImage, False, False, True)
-            logging.debug("Computing Hepatic Distance Map...")
+    reference = next(d for d in distances if d is not None)
+    absent = sitk.Image(reference.GetSize(), reference.GetPixelID()) + ABSENT_DISTANCE
+    absent.CopyInformation(reference)
+    compositeDistanceMap = sitk.Compose([absent if d is None else d for d in distances])
 
-        # Compute portal distance map
-        if portalNode is not None:
-            portalImage = sitkUtils.PullVolumeFromSlicer(portalNode)
-            portalDistanceImage = sitk.SignedMaurerDistanceMap(portalImage, False, False, True)
-            logging.debug("Computing Portal Distance Map...")
-
-        # Combine distance maps
-        if downSamplingRate != 1:
-            imageSize = tumorImage.GetSize()
-            newSize = [round(i / downSamplingRate) for i in imageSize]
-            tumorDistanceImageDown = imageResample(tumorDistanceImage, [newSize[0], newSize[1], newSize[2]], "linear")
-            parenchymaDistanceImageDown = imageResample(parenchymaDistanceImage, [newSize[0], newSize[1], newSize[2]], "linear")
-            hepaticDistanceImageDown = imageResample(hepaticDistanceImage, [newSize[0], newSize[1], newSize[2]], "linear")
-            portalDistanceImageDown = imageResample(portalDistanceImage, [newSize[0], newSize[1], newSize[2]], "linear")
-            compositeDistanceMap = sitk.Compose(*[i for i in [tumorDistanceImageDown, parenchymaDistanceImageDown, hepaticDistanceImageDown, portalDistanceImageDown] if i])
-        else:
-            compositeDistanceMap = sitk.Compose(*[i for i in [tumorDistanceImage, parenchymaDistanceImage, hepaticDistanceImage, portalDistanceImage] if i])
-
-        sitkUtils.PushVolumeToSlicer(compositeDistanceMap, targetNode=outputNode, className='vtkMRMLVectorVolumeNode')
-        outputNode.SetAttribute('DistanceMap', "True")
-        outputNode.SetAttribute('Computed', "True")
+    sitkUtils.PushVolumeToSlicer(compositeDistanceMap, targetNode=outputNode, className='vtkMRMLVectorVolumeNode')
+    outputNode.SetAttribute('DistanceMap', "True")
+    outputNode.SetAttribute('Computed', "True")
 
 
 def imageResample(inputImage, resampledSize, interpolatorType):

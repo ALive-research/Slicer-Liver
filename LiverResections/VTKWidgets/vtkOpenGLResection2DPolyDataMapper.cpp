@@ -286,6 +286,9 @@ void vtkOpenGLResection2DPolyDataMapper::ReplaceShaderValues(std::map<vtkShader:
     "//VTK::Color::Impl",
     "//VTK::Color::Impl\n"
     "vec4 dist = texture(distanceTexture, fragPositionMCBS.xyz);\n"
+    // The place of a missing liver is filled with 1.0e6, and the texture border
+    // is 1000, so only a missing liver lies above 1.0e5.
+    "bool liverAbsent = dist[1] > 1.0e5;\n"
     "vec4 vesselBg = (uVesselSegAvailable == 1)\n"
     "  ? texture(vesselSegTexture, fragPositionMCBS.xyz)\n"
     "  : vec4(-1.0);\n"
@@ -361,11 +364,11 @@ void vtkOpenGLResection2DPolyDataMapper::ReplaceShaderValues(std::map<vtkShader:
     "      ambientColor = vec3(0.0,0.0,0.0);\n"
     "      diffuseColor = vec3(0.0);\n"
     "    }\n"
-    "    else if( abs(dist[2])<uHepaticContourThickness && dist[1]<10){\n"
+    "    else if( abs(dist[2])<uHepaticContourThickness && (dist[1]<10 || liverAbsent)){\n"
     "      ambientColor = uHepaticContourColor;\n"
     "      diffuseColor = vec3(0.0);\n"
     "    }\n"
-    "    else if( abs(dist[3])<uPortalContourThickness && dist[1]<10){\n"
+    "    else if( abs(dist[3])<uPortalContourThickness && (dist[1]<10 || liverAbsent)){\n"
     "      ambientColor = uPortalContourColor;\n"
     "      diffuseColor = vec3(0.0);\n"
     "    }\n"
