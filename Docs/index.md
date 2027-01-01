@@ -63,6 +63,7 @@ adr/0041-ci-on-prebuilt-slicer-nightly.md
 adr/0042-totalsegmentator-extension-soft-prerequisite.md
 adr/0045-retire-the-role-agents.md
 adr/0048-vessel-tools-own-module.md
+adr/0049-vessels-confirmed-before-use.md
 ```
 
 ```{toctree}

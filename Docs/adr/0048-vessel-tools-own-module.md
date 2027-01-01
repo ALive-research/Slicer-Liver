@@ -1,6 +1,6 @@
 # 0048. Vessel tools: a module of their own, with the vessel tree as the source
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded in part by [ADR-0049](0049-vessels-confirmed-before-use.md)
 - **Date:** 2027-01-01
 - **Deciders:** Rafael Palomar
 - **Diagrams:** [target-vessel-tree](../architecture/target-vessel-tree.md)

@@ -1,6 +1,6 @@
 # 0023. Unified GUI — six-stage surgeon workflow
 
-- **Status:** Accepted; superseded in part by [ADR-0042](0042-totalsegmentator-extension-soft-prerequisite.md)
+- **Status:** Accepted; superseded in part by [ADR-0042](0042-totalsegmentator-extension-soft-prerequisite.md) and [ADR-0049](0049-vessels-confirmed-before-use.md)
 - **Date:** 2026-05-21
 - **Deciders:** R. Palomar
 - **Diagrams:** [`Docs/architecture/gui-stage-flow.md`](https://github.com/ALive-research/Slicer-Liver/blob/preview/Docs/architecture/gui-stage-flow.md), [`Docs/architecture/territories-class-hierarchy.md`](https://github.com/ALive-research/Slicer-Liver/blob/preview/Docs/architecture/territories-class-hierarchy.md)
